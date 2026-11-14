@@ -120,10 +120,16 @@ ul.tools .dim { margin-left: auto; font-size: 11px; }
 .track-body { position: relative; flex: 1; min-height: 0; touch-action: none; }
 .crosshair { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--accent); pointer-events: none; opacity: 0.8; }
 
+/* Fixed one-line height: the bar must never resize on hover, or the tracks
+   below jump and the hover state flickers. Extra items scroll sideways. */
 .readout {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 30px;
-  padding: 5px 12px; background: var(--panel); border-bottom: 1px solid var(--border); font-size: 12px;
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 14px;
+  height: 30px; flex: 0 0 30px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none; white-space: nowrap;
+  padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--border); font-size: 12px;
 }
+.readout::-webkit-scrollbar { display: none; }
+.readout b { flex: 0 0 auto; min-width: 84px; }
 .readout.dim { color: var(--text-dim); }
 .ro-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .ro-item i { width: 10px; height: 3px; border-radius: 2px; }
