@@ -164,6 +164,31 @@ export function toPoints(depths: ArrayLike<number>, values: ArrayLike<number>, l
   return out;
 }
 
+/**
+ * Interleaved points with x normalised to the curve's own scale: 0 at `min`,
+ * 1 at `max` (min > max gives a reversed scale, e.g. neutron). Log scales map
+ * log10 linearly. Invalid samples become gaps.
+ */
+export function toNormPoints(
+  depths: ArrayLike<number>,
+  values: ArrayLike<number>,
+  scale: { min: number; max: number; log: boolean },
+): Float32Array {
+  const n = Math.min(depths.length, values.length);
+  const out = new Float32Array(n * 2);
+  const log = scale.log && scale.min > 0 && scale.max > 0;
+  const a = log ? Math.log10(scale.min) : scale.min;
+  const b = log ? Math.log10(scale.max) : scale.max;
+  const inv = 1 / (b - a || 1);
+  for (let i = 0; i < n; i++) {
+    const v = values[i];
+    const ok = Number.isFinite(v) && (!log || v > 0) && Number.isFinite(depths[i]);
+    out[2 * i] = ok ? ((log ? Math.log10(v) : v) - a) * inv : GAP;
+    out[2 * i + 1] = depths[i];
+  }
+  return out;
+}
+
 export function hexToRgba(hex: string, alpha = 1): [number, number, number, number] {
   const h = hex.replace("#", "");
   const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);

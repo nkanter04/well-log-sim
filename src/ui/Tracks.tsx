@@ -1,11 +1,31 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useStore } from "../model/store";
+import { useStore, type CurveDisplay } from "../model/store";
 import { bedSpan } from "../model/types";
-import { hexToRgba, toPoints, type LineSeries } from "../render/lineRenderer";
-import { LogTrack, niceStep, type Scale } from "./LogTrack";
+import { hexToRgba, toNormPoints } from "../render/lineRenderer";
+import { Crosshair, HEADER_BASE_PX, HEADER_ROW_PX, LogTrack, niceStep, type TrackCurve } from "./LogTrack";
 
-const RES_SCALE: Scale = { log: true, min: 0.2, max: 2000 };
 const GRAB_PX = 6;
+
+function mkCurve(
+  key: string,
+  label: string,
+  unit: string,
+  d: CurveDisplay,
+  depths: ArrayLike<number>,
+  values: ArrayLike<number>,
+  alpha = 1,
+): TrackCurve {
+  return {
+    key,
+    label,
+    unit,
+    color: d.color,
+    min: d.min,
+    max: d.max,
+    log: d.log,
+    series: { key, points: toNormPoints(depths, values, d), color: hexToRgba(d.color, alpha), width: d.width },
+  };
+}
 
 export function Tracks() {
   const model = useStore((s) => s.model);
@@ -13,6 +33,9 @@ export function Tracks() {
   const sim = useStore((s) => s.sim);
   const view = useStore((s) => s.view);
   const field = useStore((s) => s.field);
+  const display = useStore((s) => s.display);
+  const tracks = useStore((s) => s.tracks);
+  const auto = useStore((s) => s.auto);
   const selected = useStore((s) => s.selectedBed);
   const wrap = useRef<HTMLDivElement>(null);
   const drag = useRef<{ kind: "boundary"; index: number } | { kind: "pan"; y0: number; top: number; bottom: number; h: number } | null>(null);
@@ -32,7 +55,7 @@ export function Tracks() {
       if (e.ctrlKey || e.metaKey) {
         const f = Math.exp(e.deltaY * 0.0015);
         const anchor = v.top + ((e.clientY - rect.top) / rect.height) * span;
-        const ns = Math.min(5000, Math.max(2, span * f));
+        const ns = Math.min(20000, Math.max(2, span * f));
         const t = (anchor - v.top) / span;
         setView({ top: anchor - t * ns, bottom: anchor - t * ns + ns });
       } else {
@@ -44,10 +67,26 @@ export function Tracks() {
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
-  const toolById = useMemo(() => Object.fromEntries(tools.map((t) => [t.id, t])), [tools]);
+  // Field curves → per-track lists (independent of the model, so drags don't rebuild them).
+  const fieldCurves = useMemo(() => {
+    const out: Array<{ track: string; c: TrackCurve }> = [];
+    for (const f of field?.curves ?? []) {
+      const d = display[`f:${f.mnemonic}`];
+      if (!d?.track) continue;
+      out.push({ track: d.track, c: mkCurve(`f:${f.mnemonic}`, f.mnemonic, f.unit, d, f.depths, f.values) });
+    }
+    return out;
+  }, [field, display]);
 
-  // Model (step) curves.
-  const modelSeries = useMemo<LineSeries[]>(() => {
+  // Faint reference copy of the Rt source log in the Model track, for picking beds.
+  const refCurve = useMemo(() => {
+    const f = field?.curves.find((c) => c.mnemonic === auto.rtCurve);
+    const d = display["m:rt"];
+    if (!f || !d) return null;
+    return mkCurve(`ref:${f.mnemonic}`, `${f.mnemonic} (ref)`, f.unit, { ...d, color: "#9ca3af", width: 1 }, f.depths, f.values, 0.55);
+  }, [field, auto.rtCurve, display]);
+
+  const modelCurves = useMemo(() => {
     const n = model.beds.length;
     const rt = new Float64Array(2 * n);
     const rxo = new Float64Array(2 * n);
@@ -59,47 +98,47 @@ export function Tracks() {
       d[2 * i + 1] = Math.min(b, far);
       rt[2 * i] = rt[2 * i + 1] = model.beds[i].rt;
       const inv = model.beds[i].ri > model.borehole.diameter / 2;
-      // Rxo is only drawn where the bed is invaded (NaN breaks the line elsewhere).
       rxo[2 * i] = rxo[2 * i + 1] = inv ? model.beds[i].rxo : NaN;
     }
-    return [
-      { key: "rt", points: toPoints(d, rt, true), color: hexToRgba("#3b6cf0"), width: 2.25 },
-      { key: "rxo", points: toPoints(d, rxo, true), color: hexToRgba("#f05a5a", 0.95), width: 1.75 },
-    ];
-  }, [model]);
+    const out: Array<{ track: string; c: TrackCurve }> = [];
+    const dr = display["m:rt"];
+    const dx = display["m:rxo"];
+    if (dx?.track) out.push({ track: dx.track, c: mkCurve("m:rxo", "Rxo model", "Ω·m", dx, d, rxo) });
+    if (dr?.track) out.push({ track: dr.track, c: mkCurve("m:rt", "Rt model", "Ω·m", dr, d, rt) });
+    return out;
+  }, [model, display]);
 
-  const fieldSeries = useMemo<LineSeries[]>(
-    () =>
-      (field?.curves ?? [])
-        .filter((c) => c.show)
-        .map((c) => ({ key: `f:${c.mnemonic}`, points: toPoints(c.depths, c.values, true), color: hexToRgba(c.color, 0.75), width: 1.25 })),
-    [field],
-  );
-
-  const simSeries = useMemo(() => {
-    const ind: LineSeries[] = [];
-    const ll: LineSeries[] = [];
-    if (sim) {
-      for (const [id, vals] of Object.entries(sim.curves)) {
-        const t = toolById[id];
-        if (!t || !t.enabled) continue;
-        const s: LineSeries = { key: id, points: toPoints(sim.depths, vals, true), color: hexToRgba(t.color), width: 1.75 };
-        (t.kind === "laterolog" ? ll : ind).push(s);
-      }
+  const simCurves = useMemo(() => {
+    const out: Array<{ track: string; c: TrackCurve }> = [];
+    if (!sim) return out;
+    for (const t of tools) {
+      const vals = sim.curves[t.id];
+      const d = display[`s:${t.id}`];
+      if (!vals || !t.enabled || !d?.track) continue;
+      out.push({ track: d.track, c: mkCurve(`s:${t.id}`, t.label, "Ω·m", d, sim.depths, vals) });
     }
-    return { ind, ll };
-  }, [sim, toolById]);
+    return out;
+  }, [sim, tools, display]);
 
-  const indSeries = useMemo(() => [...fieldSeries, ...simSeries.ind], [fieldSeries, simSeries.ind]);
-  const llSeries = useMemo(() => [...fieldSeries, ...simSeries.ll], [fieldSeries, simSeries.ll]);
+  const byTrack = useMemo(() => {
+    const m = new Map<string, TrackCurve[]>();
+    for (const t of tracks) m.set(t.id, []);
+    if (refCurve && m.has("model")) m.get("model")!.push(refCurve);
+    // Draw order: field (back), model, simulated (front).
+    for (const { track, c } of [...fieldCurves, ...modelCurves, ...simCurves]) {
+      if (!m.has(track)) m.set(track, []);
+      m.get(track)!.push(c);
+    }
+    return m;
+  }, [tracks, fieldCurves, modelCurves, simCurves, refCurve]);
 
-  const highlight = useMemo<[number, number] | null>(() => (selected != null && selected < model.beds.length ? bedSpan(model, selected) : null), [selected, model]);
+  const shown = tracks.filter((t) => t.id === "model" || (byTrack.get(t.id)?.length ?? 0) > 0);
+  const headerRows = Math.max(1, ...shown.map((t) => byTrack.get(t.id)?.length ?? 0));
 
-  const enabledLegend = (kind: "ll" | "ind") =>
-    tools
-      .filter((t) => t.enabled && (kind === "ll" ? t.kind === "laterolog" : t.kind !== "laterolog"))
-      .map((t) => ({ label: t.label, color: t.color }))
-      .concat((field?.curves ?? []).filter((c) => c.show).map((c) => ({ label: c.mnemonic, color: c.color, dashed: true })));
+  const highlight = useMemo<[number, number] | null>(
+    () => (selected != null && selected < model.beds.length ? bedSpan(model, selected) : null),
+    [selected, model],
+  );
 
   // ---- interactions ----
   const nearestBoundary = (y: number, h: number) => {
@@ -116,17 +155,21 @@ export function Tracks() {
     });
     return best;
   };
-
+  const startPan = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const v = useStore.getState().view;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { kind: "pan", y0: e.clientY, top: v.top, bottom: v.bottom, h: r.height };
+  };
   const modelDown = (e: React.PointerEvent<HTMLCanvasElement>, depthAt: (y: number) => number) => {
     const r = e.currentTarget.getBoundingClientRect();
     const y = e.clientY - r.top;
     const i = nearestBoundary(y, r.height);
-    e.currentTarget.setPointerCapture(e.pointerId);
     if (i >= 0) {
+      e.currentTarget.setPointerCapture(e.pointerId);
       useStore.getState().checkpoint();
       drag.current = { kind: "boundary", index: i };
     } else {
-      // Select the bed under the cursor, and start a pan.
       const d = depthAt(y);
       const m = useStore.getState().model;
       let bi = 0;
@@ -134,12 +177,6 @@ export function Tracks() {
       useStore.getState().selectBed(bi);
       startPan(e);
     }
-  };
-  const startPan = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const v = useStore.getState().view;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { kind: "pan", y0: e.clientY, top: v.top, bottom: v.bottom, h: r.height };
   };
   const move = (e: React.PointerEvent<HTMLCanvasElement>, depthAt: (y: number) => number, isModel: boolean) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -160,55 +197,32 @@ export function Tracks() {
 
   return (
     <div className="tracks" ref={wrap}>
-      <DepthTrack />
-      <LogTrack
-        title="Model"
-        legend={[
-          { label: "Rt", color: "#3b6cf0" },
-          { label: "Rxo", color: "#f05a5a" },
-        ]}
-        series={modelSeries}
-        scale={RES_SCALE}
-        view={view}
-        boundaries={model.boundaries}
-        highlight={highlight}
-        cursor={cursor}
-        onPointerDown={modelDown}
-        onPointerMove={(e, d) => move(e, d, true)}
-        onPointerUp={up}
-        onDoubleClick={(d) => useStore.getState().splitBed(d)}
-      />
-      <LogTrack
-        title="Induction"
-        legend={enabledLegend("ind")}
-        series={indSeries}
-        scale={RES_SCALE}
-        view={view}
-        boundaries={model.boundaries}
-        highlight={highlight}
-        cursor="grab"
-        onPointerDown={(e) => startPan(e)}
-        onPointerMove={(e, d) => move(e, d, false)}
-        onPointerUp={up}
-      />
-      <LogTrack
-        title="Laterolog"
-        legend={enabledLegend("ll")}
-        series={llSeries}
-        scale={RES_SCALE}
-        view={view}
-        boundaries={model.boundaries}
-        highlight={highlight}
-        cursor="grab"
-        onPointerDown={(e) => startPan(e)}
-        onPointerMove={(e, d) => move(e, d, false)}
-        onPointerUp={up}
-      />
+      <DepthTrack headerRows={headerRows} />
+      {shown.map((t) => {
+        const isModel = t.id === "model";
+        return (
+          <LogTrack
+            key={t.id}
+            title={t.title}
+            curves={byTrack.get(t.id) ?? []}
+            view={view}
+            boundaries={model.boundaries}
+            showBoundaries={isModel}
+            highlight={highlight}
+            headerRows={headerRows}
+            cursor={isModel ? cursor : "grab"}
+            onPointerDown={isModel ? modelDown : (e) => startPan(e)}
+            onPointerMove={(e, d) => move(e, d, isModel)}
+            onPointerUp={up}
+            onDoubleClick={isModel ? (d) => useStore.getState().splitBed(d) : undefined}
+          />
+        );
+      })}
     </div>
   );
 }
 
-function DepthTrack() {
+function DepthTrack({ headerRows }: { headerRows: number }) {
   const view = useStore((s) => s.view);
   const box = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
@@ -224,7 +238,7 @@ function DepthTrack() {
     const c = cv.current;
     if (!c || !h) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = 56;
+    const w = 60;
     c.width = w * dpr;
     c.height = h * dpr;
     const g = c.getContext("2d")!;
@@ -244,13 +258,14 @@ function DepthTrack() {
     }
   }, [view, h]);
   return (
-    <div className="track depth" style={{ flex: "0 0 56px" }}>
-      <div className="track-head">
+    <div className="track depth">
+      <div className="track-head" style={{ height: HEADER_BASE_PX + headerRows * HEADER_ROW_PX }}>
         <div className="track-title">Depth</div>
-        <div className="legend">ft</div>
+        <div className="curve-head empty">ft MD</div>
       </div>
       <div className="track-body" ref={box}>
-        <canvas ref={cv} className="layer" style={{ width: 56 }} />
+        <canvas ref={cv} className="layer" style={{ width: 60 }} />
+        <Crosshair view={view} />
       </div>
     </div>
   );

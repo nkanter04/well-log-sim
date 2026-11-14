@@ -29,6 +29,12 @@ export function simulateInduction(
   boreholeCorrected = false,
   /** Background skin depth (in); Infinity disables skin effect. */
   skinDepth = Infinity,
+  /**
+   * Only beds overlapping z0 ± windowFt contribute. Beds entirely outside are
+   * skipped: their contribution is the far-field ∝ L tail that focused array
+   * weights cancel (Σ w·L = 0), so arrays lose nothing measurable.
+   */
+  windowFt = Infinity,
 ): Float64Array {
   const t = getTable(spacingIn / skinDepth);
   const L = spacingIn;
@@ -64,10 +70,13 @@ export function simulateInduction(
     return { cols, coef, top, bot };
   });
 
+  const bnd = model.boundaries;
   for (let i = 0; i < depths.length; i++) {
     const z0 = depths[i];
     let sa = 0;
-    for (let j = 0; j < nb; j++) {
+    const jLo = Number.isFinite(windowFt) ? bedIndexAt(bnd, z0 - windowFt) : 0;
+    const jHi = Number.isFinite(windowFt) ? bedIndexAt(bnd, z0 + windowFt) : nb - 1;
+    for (let j = jLo; j <= jHi; j++) {
       const bd = beds[j];
       const uTop = bd.top === -Infinity ? -Infinity : ((bd.top - z0) * FT_TO_IN) / L;
       const uBot = bd.bot === Infinity ? Infinity : ((bd.bot - z0) * FT_TO_IN) / L;
@@ -79,6 +88,18 @@ export function simulateInduction(
     out[i] = sa;
   }
   return out;
+}
+
+/** Index of the bed containing depth z (boundaries sorted ascending). */
+export function bedIndexAt(boundaries: number[], z: number): number {
+  let lo = 0;
+  let hi = boundaries.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (boundaries[mid] <= z) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 /** Radial pseudo-geometric factor for a laterolog: fraction of response from r < ri. */
@@ -103,15 +124,22 @@ export function simulateLaterolog(
   const out = new Float64Array(depths.length);
   // Gaussian-weighted series average: each bed contributes Ra × fraction of the
   // Gaussian lying in that bed (difference of erf).
+  const win = 6 * sigma; // Gaussian mass beyond ±6σ is ~1e-9
   for (let i = 0; i < depths.length; i++) {
     const z0 = depths[i];
     let acc = 0;
-    for (let j = 0; j < nb; j++) {
+    let wsum = 0;
+    const jLo = bedIndexAt(model.boundaries, z0 - win);
+    const jHi = Math.min(nb - 1, bedIndexAt(model.boundaries, z0 + win));
+    for (let j = jLo; j <= jHi; j++) {
       const [top, bot] = bedSpan(model, j);
       const w = normCdf((bot - z0) / sigma) - normCdf((top - z0) / sigma);
-      if (w > 1e-9) acc += w * bedRa[j];
+      if (w > 1e-12) {
+        acc += w * bedRa[j];
+        wsum += w;
+      }
     }
-    out[i] = acc;
+    out[i] = wsum > 0 ? acc / wsum : NaN;
   }
   return out;
 }
@@ -171,7 +199,13 @@ export function simulateAll(
         // Array curves use the Doll (Born) kernel their weights were designed on;
         // tail cancellation already removes the distant-shoulder bias that skin
         // effect would otherwise suppress.
-        basis = { grid, curves: BASIS_SPACINGS.map((L) => simulateInduction(model, L, grid, true)) };
+        // One shared window for every spacing, so all basis curves see the same
+        // beds; the omitted far field is then the ∝L tail the weights cancel.
+        const W = (12 * BASIS_SPACINGS[BASIS_SPACINGS.length - 1]) / 12 + 5;
+        basis = {
+          grid,
+          curves: BASIS_SPACINGS.map((L) => simulateInduction(model, L, grid, true, Infinity, W)),
+        };
       }
       const { w, nTaps } = designWeights(tool.doi);
       const { grid, curves } = basis;

@@ -28,7 +28,16 @@ npm run gen:weights  # regenerate precomputed focusing filters after changing th
   - Weights are precomputed in `src/physics/weights.json`.
 - **Unfocused 2-coil sonde:** included for teaching, with optional first-order skin effect at 20 kHz.
 - **Laterolog (deep/shallow):** radial pseudo-geometric factor plus Gaussian vertical averaging.
-- **LAS 2.0:** import field logs to overlay on the simulated curves; export the simulated and model curves.
+- **LAS 1.2/2.0 field data:**
+  - Curves are recognised by mnemonic and unit (resistivity depth class, GR, SP, caliper, density, neutron, PE, sonic) and placed on standard tracks with conventional scales.
+  - The resistivity scale is fitted to the data.
+  - Each curve's track, color, left/right limits and log/linear scale can be changed under **Curves & tracks**.
+  - Export the simulated and model curves as LAS.
+- **Model from logs:** loading a LAS file squares the deep log into beds (minimum thickness and contrast are adjustable). Rt comes from the deep curve and Rxo from the shallow one, with invasion where they differ.
+- **Navigation:**
+  - A hover crosshair with a value readout for every displayed curve.
+  - Span presets, zoom buttons and a whole-log view.
+  - A collapsible side panel.
 - **Performance:**
   - The physics runs in a Web Worker; about 15 ms per full re-simulation at 2,000 samples.
   - Curves are drawn with WebGL2 instanced line segments.
