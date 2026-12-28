@@ -1,6 +1,8 @@
 // Earth model + tool definitions. Depth in ft, radial distances in inches,
 // resistivity in ohm·m.
 
+import type { Composition, Environment, RockClass } from "../petro/compose";
+
 export interface Bed {
   id: string;
   /** Virgin-zone (true) resistivity. */
@@ -9,6 +11,12 @@ export interface Bed {
   rxo: number;
   /** Invasion radius from the borehole axis (in). <= borehole radius means no invasion. */
   ri: number;
+  /** Vertical resistivity (across bedding). Missing = isotropic. */
+  rv?: number;
+  /** Makeup of the bed. When present, rt, rv and rxo are calculated from it. */
+  comp?: Composition;
+  /** Rock class id (resistivity model and parameters). */
+  cls?: string;
 }
 
 export interface Borehole {
@@ -24,6 +32,10 @@ export interface EarthModel {
   /** Sorted bed boundaries (ft); length = beds.length - 1. */
   boundaries: number[];
   borehole: Borehole;
+  /** Angle between the well and the bedding normal (degrees). */
+  dip?: number;
+  env?: Environment;
+  classes?: RockClass[];
 }
 
 export type ToolSpec =
