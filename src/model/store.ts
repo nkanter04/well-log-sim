@@ -1,8 +1,16 @@
 import { create } from "zustand";
-import { DEFAULT_TOOLS, defaultModel, newBedId, type Bed, type Borehole, type EarthModel, type ToolSpec } from "./types";
-import type { LasFile } from "../las/las";
+import { DEFAULT_TOOLS, newBedId, type Bed, type Borehole, type EarthModel, type ToolSpec } from "./types";
+import type { LasFile, LasHeaderItem } from "../las/las";
 import { robustRange, styleFor, TRACK_TITLES, type Family } from "../las/catalog";
 import { buildModelFromLogs, DEFAULT_AUTO } from "./autoModel";
+import { bedMedians, edgesFromCurve } from "./squares";
+import { exampleModel, exampleWell, EXAMPLE_CLASSES } from "./example";
+import { DEFAULT_COMP, DEFAULT_ENV, type Composition, type Environment, type RockClass } from "../petro/compose";
+import { applyComposition, NUC_CURVES, type NucCurve } from "../physics/nuclear";
+import { DEFAULT_INTERPRET, DEFAULT_UNC, type InterpretParams } from "../petro/logcalc";
+import { tvdSurvey, type Station } from "../petro/curveops";
+import type { CoreSample, InputRole, InterpState, PressurePoint, Zone } from "./well";
+import type { ScriptResult } from "../script/run";
 
 export interface SimResult {
   depths: Float64Array;
@@ -17,9 +25,11 @@ export interface FieldCurve {
   family: Family;
   depths: Float64Array;
   values: Float64Array;
+  /** Where the curve came from: "Input", "Interpretation", "Inversion", ... */
+  set?: string;
 }
 
-/** Display settings for one curve. Keys: "f:<mnemonic>", "s:<toolId>", "m:rt", "m:rxo". */
+/** Display settings for one curve. Keys: "f:<mnemonic>", "s:<toolId>", "m:rt", "m:rxo", "n:<nuclear curve>". */
 export interface CurveDisplay {
   /** Track id, or null = hidden. */
   track: string | null;
@@ -30,10 +40,33 @@ export interface CurveDisplay {
   width: number;
 }
 
+export type TrackKind = "curves" | "comp" | "volumes" | "classes" | "t2";
+export interface Fill {
+  /** Curve key, or an edge of the track. */
+  a: string;
+  b: string;
+  color: string;
+  /** Shade where a plots left of b, right of b, or both. */
+  when: "left" | "right" | "both";
+}
 export interface TrackDef {
   id: string;
   title: string;
+  kind?: TrackKind;
+  fills?: Fill[];
+  /** Relative width; 1 is normal. */
+  width?: number;
 }
+
+export type ModuleId = "data" | "model" | "simulate" | "interpret" | "plots" | "invert" | "rocks" | "nmr" | "sonic" | "invasion" | "testing" | "wells" | "script" | "help";
+
+/** T2 distributions for the image track: rows of 48 bins. */
+export interface T2Data { depths: Float64Array; dist: Float32Array }
+
+export interface Survey { stations: Station[]; path: ReturnType<typeof tvdSurvey> }
+
+/** One depth pick requested by a panel; the next click on a track answers it. */
+export interface Pick { label: string; done: (depth: number) => void }
 
 export interface View {
   top: number;
@@ -41,13 +74,55 @@ export interface View {
 }
 
 export interface AutoSettings {
+  /** Curve that places the bed boundaries; null = the Rt curve. */
+  edgeCurve: string | null;
   rtCurve: string | null;
   rxoCurve: string | null;
   minThickness: number;
   minContrast: number;
 }
 
+/** Everything that belongs to one well. */
+export interface WellData {
+  name: string;
+  model: EarthModel;
+  field: State["field"];
+  header: LasHeaderItem[];
+  display: Record<string, CurveDisplay>;
+  tracks: TrackDef[];
+  auto: AutoSettings;
+  view: View;
+  zones: Zone[];
+  interp: InterpState;
+  core: CoreSample[];
+  pressures: PressurePoint[];
+  survey: Survey | null;
+  t2: T2Data | null;
+  classNames: Array<{ name: string; color: string }>;
+}
+export const WELL_KEYS = ["name", "model", "field", "header", "display", "tracks", "auto", "view", "zones", "interp", "core", "pressures", "survey", "t2", "classNames"] as const;
+
+export interface CurveInput { mnemonic: string; unit: string; description: string; values: Float64Array; depths?: Float64Array; family?: Family; style?: Partial<CurveDisplay> }
+
 interface State {
+  /** Loaded wells; the active one is a stale copy until the next switch. */
+  wells: Array<{ id: string; data: WellData }>;
+  activeWell: string;
+  name: string;
+  header: LasHeaderItem[];
+  zones: Zone[];
+  interp: InterpState;
+  core: CoreSample[];
+  pressures: PressurePoint[];
+  survey: Survey | null;
+  t2: T2Data | null;
+  classNames: Array<{ name: string; color: string }>;
+  module: ModuleId;
+  nuc: NucCurve[];
+  /** Depth intervals chosen on a crossplot or in a table, shaded on every track. */
+  brush: Array<[number, number]>;
+  pick: Pick | null;
+  scripts: Array<{ name: string; code: string; result?: ScriptResult }>;
   model: EarthModel;
   tools: ToolSpec[];
   skinEffect: boolean;
@@ -84,6 +159,33 @@ interface State {
   setAuto: (patch: Partial<AutoSettings>) => void;
   buildModelFromField: () => void;
   toggleSidebar: () => void;
+
+  setModule: (m: ModuleId) => void;
+  patch: (p: Partial<State>) => void;
+  setModel: (m: EarthModel, record?: boolean) => void;
+  setComp: (i: number, c: Partial<Composition> | null, record?: boolean) => void;
+  setEnv: (p: Partial<Environment>, record?: boolean) => void;
+  setClasses: (c: RockClass[]) => void;
+  toggleNuc: (c: NucCurve) => void;
+  composeFromLogs: () => void;
+  /** Add or replace curves by mnemonic. */
+  addCurves: (set: string, curves: CurveInput[], opts?: { track?: TrackDef; quiet?: boolean }) => void;
+  renameCurve: (from: string, to: string) => boolean;
+  removeCurves: (names: string[]) => void;
+  setTrack: (id: string, p: Partial<TrackDef>) => void;
+  ensureTrack: (t: TrackDef, before?: string) => void;
+  removeTrack: (id: string) => void;
+  moveTrack: (id: string, by: number) => void;
+  setInterp: (p: Partial<InterpState>) => void;
+  setParams: (zone: string | null, p: Partial<InterpretParams>) => void;
+  setZones: (z: Zone[]) => void;
+  setSurvey: (s: Station[]) => void;
+  newWell: (d: WellData) => void;
+  switchWell: (id: string) => void;
+  closeWell: (id: string) => void;
+  loadExample: () => void;
+  mergeLas: (las: LasFile, fileName: string) => string[];
+  allWells: () => Array<{ id: string; data: WellData }>;
 }
 
 const MIN_THICK = 0.25;
@@ -93,7 +195,7 @@ const RES = { min: 0.2, max: 2000, log: true };
 const clone = (m: EarthModel): EarthModel => structuredClone(m);
 
 /** Default simulated-curve + model display (no field data). */
-function baseDisplay(tools: ToolSpec[]): Record<string, CurveDisplay> {
+export function baseDisplay(tools: ToolSpec[]): Record<string, CurveDisplay> {
   const d: Record<string, CurveDisplay> = {
     "m:rt": { track: "model", color: "#3b6cf0", width: 2.25, ...RES },
     "m:rxo": { track: "model", color: "#f05a5a", width: 1.75, ...RES },
@@ -101,28 +203,96 @@ function baseDisplay(tools: ToolSpec[]): Record<string, CurveDisplay> {
   for (const t of tools) {
     d[`s:${t.id}`] = { track: t.kind === "laterolog" ? "shallow" : "ind", color: t.color, width: 1.5, ...RES };
   }
+  const N: Record<NucCurve, [string, string, number, number]> = {
+    gr: ["corr", "#0f7a3d", 0, 150], sp: ["corr", "#2563eb", -100, 20], rhob: ["por", "#b91c1c", 1.95, 2.95], nphi: ["por", "#1d4ed8", 0.45, -0.15],
+    pef: ["por", "#a21caf", 0, 20], dtc: ["sonic", "#7c3aed", 140, 40], dts: ["sonic", "#be185d", 240, 40], sigma: ["", "#92400e", 60, 0],
+  };
+  for (const c of NUC_CURVES) {
+    const [track, color, min, max] = N[c.id];
+    d[`n:${c.id}`] = { track: track || null, color, min, max, log: false, width: 1.5 };
+  }
   return d;
 }
 
+const COMP_TRACK: TrackDef = { id: "comp", title: "Bed makeup", kind: "comp", width: 0.7 };
+/** Gas-type crossover: density plots left of neutron on the usual scales. */
+export const crossover = (rhob: string, nphi: string): Fill => ({ a: rhob, b: nphi, color: "#f5c400", when: "left" });
 const BASE_TRACKS: TrackDef[] = [
+  { id: "corr", title: "Gamma ray · SP", width: 0.8 },
+  COMP_TRACK,
   { id: "model", title: TRACK_TITLES.model },
   { id: "ind", title: "Induction" },
   { id: "shallow", title: "Laterolog" },
+  { id: "por", title: "Density · neutron", fills: [crossover("n:rhob", "n:nphi")] },
+  { id: "sonic", title: "Sonic", width: 0.8 },
 ];
 
 const FIELD_TRACK_ORDER = ["corr", "model", "ind", "shallow", "por", "sonic", "spectral"] as const;
 
-let trackSeq = 1;
+let seq = 1;
+export const uid = (p: string) => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`;
+
+export const freshInterp = (): InterpState => ({
+  roles: {}, base: structuredClone(DEFAULT_INTERPRET), byZone: {}, cut: { csh: 0.5, phi: 0.1, sw: 0.6 }, unc: { ...DEFAULT_UNC }, live: true,
+});
+const noAuto = (): AutoSettings => ({ edgeCurve: null, rtCurve: null, rxoCurve: null, minThickness: DEFAULT_AUTO.minThickness, minContrast: DEFAULT_AUTO.minContrast });
+export const freshWell = (): WellData => ({
+  name: "Model", model: exampleModel(), field: null, header: [], display: baseDisplay(DEFAULT_TOOLS), tracks: BASE_TRACKS, auto: noAuto(),
+  view: { top: 1000, bottom: 1115 }, zones: [], interp: freshInterp(), core: [], pressures: [], survey: null, t2: null, classNames: [],
+});
+
+/** Standard input curve for each interpretation role, from curve families. */
+function guessRoles(curves: FieldCurve[]): Partial<Record<InputRole, string>> {
+  const by = (f: Family) => curves.find((c) => c.family === f)?.mnemonic;
+  const nm = (re: RegExp) => curves.find((c) => re.test(c.mnemonic.toUpperCase()))?.mnemonic;
+  const shear = nm(/^(DTS|DTSM|DT4S|DTSH)/);
+  const o: Partial<Record<InputRole, string | undefined>> = {
+    gr: by("gr"), rhob: by("density"), nphi: by("neutron"), pef: by("pe"), dts: shear,
+    dt: curves.find((c) => c.family === "sonic" && c.mnemonic !== shear)?.mnemonic,
+    rt: by("resDeep") ?? by("resMedium") ?? nm(/^RH/), rv: nm(/^RV/), rxo: by("resShallow"), cali: by("caliper"),
+  };
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v)) as Partial<Record<InputRole, string>>;
+}
+
+/** First guess of shale and clean readings from the data, for the user to refine. */
+function guessParams(curves: FieldCurve[], roles: InterpState["roles"]): InterpretParams {
+  const p = structuredClone(DEFAULT_INTERPRET);
+  const g = curves.find((c) => c.mnemonic === roles.gr);
+  const r = g && robustRange(g.values, 0.05, 0.95);
+  if (!g || !r) return p;
+  p.grClean = Math.round(r[0]);
+  p.grShale = Math.round(r[1]);
+  const med = (role: InputRole) => {
+    const c = curves.find((x) => x.mnemonic === roles[role]);
+    if (!c) return null;
+    const v: number[] = [];
+    const cut = r[0] + 0.9 * (r[1] - r[0]);
+    for (let i = 0; i < c.values.length; i++) if (g.values[i] >= cut && Number.isFinite(c.values[i])) v.push(c.values[i]);
+    v.sort((a, b) => a - b);
+    return v.length > 5 ? +v[v.length >> 1].toPrecision(3) : null;
+  };
+  const rb = med("rhob"), nn = med("nphi"), rs = med("rt"), rv = med("rv"), dt = med("dt");
+  if (rb) p.rhobSh = rb > 100 ? rb / 1000 : rb;
+  if (nn) p.nphiSh = nn > 1.5 ? nn / 100 : nn;
+  if (rs) p.sw.rsh = rs;
+  if (rv) p.sw.rshv = rv;
+  if (dt) p.dtSh = dt;
+  return p;
+}
+
+const derive = (m: EarthModel) => applyComposition(m);
 
 export const useStore = create<State>((set, get) => ({
-  model: defaultModel(),
+  wells: [],
+  activeWell: "w0",
+  ...freshWell(),
+  module: "model",
+  nuc: ["gr", "rhob", "nphi", "dtc"],
+  brush: [],
+  pick: null,
+  scripts: [],
   tools: DEFAULT_TOOLS,
   skinEffect: true,
-  view: { top: 1000, bottom: 1115 },
-  field: null,
-  display: baseDisplay(DEFAULT_TOOLS),
-  tracks: BASE_TRACKS,
-  auto: { rtCurve: null, rxoCurve: null, minThickness: DEFAULT_AUTO.minThickness, minContrast: DEFAULT_AUTO.minContrast },
   sim: null,
   status: "Starting…",
   selectedBed: null,
@@ -200,91 +370,16 @@ export const useStore = create<State>((set, get) => ({
   setStatus: (status) => set({ status }),
   selectBed: (i) => set({ selectedBed: i }),
 
-  loadField: (name, las) => {
-    const depthCurve = las.curves[0];
-    if (!depthCurve) return;
-    const toFt = /^M$|^METER|^METRE/i.test(depthCurve.unit.trim()) ? 3.28084 : 1;
-    const depths = depthCurve.data.map((d) => d * toFt);
-    const curves: FieldCurve[] = [];
-    const display: Record<string, CurveDisplay> = baseDisplay(get().tools);
-    const used = new Set<string>(["model", "ind", "shallow"]);
-    for (const c of las.curves.slice(1)) {
-      // Skip all-null curves.
-      if (!c.data.some((v) => Number.isFinite(v))) continue;
-      const st = styleFor(c.mnemonic, c.unit, c.description, c.data);
-      curves.push({ mnemonic: c.mnemonic, unit: c.unit, description: c.description, family: st.family, depths, values: c.data });
-      display[`f:${c.mnemonic}`] = { track: st.track, color: st.color, min: st.min, max: st.max, log: st.log, width: 1.5 };
-      if (st.track) used.add(st.track);
-    }
-    // One shared resistivity scale fitted to the data (field, model and simulated
-    // curves must share it to be comparable): 1–99% range snapped to 1-2-5 steps,
-    // at least two decades wide.
-    const resVals: number[] = [];
-    for (const c of curves) {
-      if (!c.family.startsWith("res") || c.family === "resOther") continue;
-      for (let i = 0; i < c.values.length; i += 2) if (c.values[i] > 0) resVals.push(c.values[i]);
-    }
-    if (resVals.length > 10) {
-      const r = robustRange(resVals);
-      if (r && r[0] > 0) {
-        let lo = snap125(r[0], false);
-        let hi = snap125(r[1], true);
-        while (hi / lo < 99.9) {
-          lo = snap125(lo / 2.01, false);
-          if (hi / lo < 99.9) hi = snap125(hi * 2.01, true);
-        }
-        for (const [k, d] of Object.entries(display)) {
-          const isRes = k.startsWith("m:") || k.startsWith("s:") || (k.startsWith("f:") && d.log && d.min === RES.min && d.max === RES.max);
-          if (isRes) display[k] = { ...d, min: lo, max: hi };
-        }
-      }
-    }
-    // Several curves of the same family: vary their colors so they stay distinguishable.
-    const famCount: Record<string, number> = {};
-    for (const c of curves) {
-      const k = `f:${c.mnemonic}`;
-      const n = (famCount[c.family] = (famCount[c.family] ?? 0) + 1);
-      if (n > 1) display[k] = { ...display[k], color: shade(display[k].color, n) };
-    }
-    const tracks: TrackDef[] = FIELD_TRACK_ORDER.filter((id) => used.has(id)).map((id) => ({
-      id,
-      title: id === "shallow" ? "Shallow · Laterolog" : id === "ind" ? "Deep · Induction" : TRACK_TITLES[id],
-    }));
-
-    let top = Infinity;
-    let bottom = -Infinity;
-    for (const d of depths) {
-      if (Number.isFinite(d)) {
-        top = Math.min(top, d);
-        bottom = Math.max(bottom, d);
-      }
-    }
-    const pick = (fams: Family[]) => {
-      for (const f of fams) {
-        const c = curves.find((x) => x.family === f);
-        if (c) return c.mnemonic;
-      }
-      return null;
-    };
-    const auto: AutoSettings = {
-      ...get().auto,
-      rtCurve: pick(["resDeep", "resMedium"]),
-      rxoCurve: pick(["resShallow", "resMedium"]),
-    };
-    set({
-      field: { name, curves, top, bottom },
-      display,
-      tracks,
-      auto,
-      view: Number.isFinite(top) ? { top, bottom: Math.min(bottom, top + 300) } : get().view,
-      selectedBed: null,
-    });
-    if (auto.rtCurve) get().buildModelFromField();
+  loadField: (fileName, las) => {
+    const w = wellFromLas(fileName, las, get().tools);
+    if (!w) return;
+    get().newWell(w);
+    if (w.auto.rtCurve) get().buildModelFromField();
   },
 
   setDisplay: (key, patch) => set((s) => ({ display: { ...s.display, [key]: { ...s.display[key], ...patch } } })),
   addTrack: (title = "New track") => {
-    const id = `t${trackSeq++}`;
+    const id = uid("t");
     set((s) => ({ tracks: [...s.tracks, { id, title }] }));
     return id;
   },
@@ -293,26 +388,323 @@ export const useStore = create<State>((set, get) => ({
   buildModelFromField: () => {
     const s = get();
     if (!s.field || !s.auto.rtCurve) return;
-    const rt = s.field.curves.find((c) => c.mnemonic === s.auto.rtCurve);
-    const rxo = s.field.curves.find((c) => c.mnemonic === s.auto.rxoCurve) ?? null;
+    const cur = (m: string | null) => s.field!.curves.find((c) => c.mnemonic === m) ?? null;
+    const rt = cur(s.auto.rtCurve);
+    const rxo = cur(s.auto.rxoCurve);
+    const edge = cur(s.auto.edgeCurve);
     if (!rt) return;
     try {
-      const m = buildModelFromLogs(rt.depths, rt.values, rxo?.values ?? null, s.model.borehole, {
-        minThickness: s.auto.minThickness,
-        minContrast: s.auto.minContrast,
-      });
+      const o = { minThickness: s.auto.minThickness, minContrast: s.auto.minContrast };
+      const m =
+        edge && edge.mnemonic !== rt.mnemonic
+          ? bedMedians(edgesFromCurve(edge.depths, edge.values, edge.family.startsWith("res"), o), rt, rxo, s.model.borehole)
+          : buildModelFromLogs(rt.depths, rt.values, rxo?.values ?? null, s.model.borehole, o);
       s.checkpoint();
       set({
-        model: m,
+        model: { ...m, dip: s.model.dip, env: s.model.env, classes: s.model.classes },
         selectedBed: null,
-        status: `Built ${m.beds.length} beds from ${rt.mnemonic}${rxo ? ` / ${rxo.mnemonic}` : ""}`,
+        status: `Built ${m.beds.length} beds from ${(edge ?? rt).mnemonic}`,
       });
     } catch (e) {
       set({ status: String(e instanceof Error ? e.message : e) });
     }
   },
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
+
+  setModule: (module) => set((s) => ({ module, sidebarOpen: true, pick: null, brush: s.brush })),
+  patch: (p) => set(p),
+  setModel: (m, record = true) => {
+    if (record) get().checkpoint();
+    set({ model: derive(m) });
+  },
+  setComp: (i, c, record = true) => {
+    if (record) get().checkpoint();
+    set((s) => {
+      const beds = s.model.beds.slice();
+      const b = beds[i];
+      if (c === null) beds[i] = { ...b, comp: undefined };
+      else {
+        const comp = { ...(b.comp ?? { ...DEFAULT_COMP, phish: s.interp.base.sw.phish }), ...c };
+        // Flushed-zone saturation follows Sw until it is set on its own.
+        if (c.sw !== undefined && c.sxo === undefined) comp.sxo = Math.max(comp.sw, Math.pow(comp.sw, 0.2));
+        beds[i] = { ...b, comp, cls: b.cls ?? s.model.classes?.[0]?.id };
+      }
+      return { model: derive({ ...s.model, classes: s.model.classes ?? EXAMPLE_CLASSES, env: s.model.env ?? DEFAULT_ENV, beds }) };
+    });
+  },
+  setEnv: (p, record = true) => {
+    if (record) get().checkpoint();
+    set((s) => ({ model: derive({ ...s.model, env: { ...(s.model.env ?? DEFAULT_ENV), ...p } }) }));
+  },
+  setClasses: (classes) => {
+    get().checkpoint();
+    set((s) => ({ model: derive({ ...s.model, classes }) }));
+  },
+  toggleNuc: (c) => set((s) => ({ nuc: s.nuc.includes(c) ? s.nuc.filter((x) => x !== c) : [...s.nuc, c] })),
+
+  composeFromLogs: () => {
+    const s = get();
+    const c = (m: string) => s.field?.curves.find((x) => x.mnemonic === m);
+    const csh = c("CSH"), phie = c("PHIE"), sw = c("SW");
+    if (!csh || !phie || !sw) return set({ status: "Run the interpretation first: beds take their makeup from CSH, PHIE and SW." });
+    s.checkpoint();
+    const p = s.interp.base;
+    const classes = (s.model.classes ?? EXAMPLE_CLASSES).map((k) =>
+      k.model === "archie" ? k : { ...k, model: p.model, a: p.sw.a, m: p.sw.m, n: p.sw.n, rsh: p.sw.rsh, rshv: p.sw.rshv ?? p.sw.rsh, rwb: p.sw.rwb, qvsh: p.sw.qvsh });
+    const beds = s.model.beds.map((b, i) => {
+      const a = i ? s.model.boundaries[i - 1] : -Infinity, z = i < s.model.boundaries.length ? s.model.boundaries[i] : Infinity;
+      const med = (f: FieldCurve) => {
+        const v: number[] = [];
+        const edge = Math.min(0.75, (z - a) / 4);
+        for (let k = 0; k < f.depths.length; k++) if (f.depths[k] > a + edge && f.depths[k] < z - edge && Number.isFinite(f.values[k])) v.push(f.values[k]);
+        v.sort((x, y) => x - y);
+        return v.length ? v[v.length >> 1] : NaN;
+      };
+      const vs = med(csh), pe = med(phie), w = med(sw);
+      if (!Number.isFinite(vs) || !Number.isFinite(pe)) return b;
+      const lam = p.model === "laminated" || p.model === "archie";
+      const v = Math.min(1, Math.max(0, vs));
+      const phis = Math.min(0.45, lam ? pe / Math.max(0.05, 1 - v) : pe + v);
+      const swv = Number.isFinite(w) ? Math.min(1, Math.max(0.02, w)) : 1;
+      const matrix: Composition["matrix"] = p.matrix === "limestone" ? { calcite: 1 } : p.matrix === "dolomite" ? { dolomite: 1 } : { quartz: 1 };
+      const comp: Composition = {
+        ...DEFAULT_COMP, structure: lam ? "laminated" : "dispersed", csh: lam ? v : Math.min(v, phis), phis: v > 0.95 ? 0.2 : phis,
+        phish: p.sw.phish, matrix, sw: swv, sxo: Math.max(swv, swv ** 0.2),
+      };
+      return { ...b, comp, cls: v > 0.8 ? "sh" : "ss" };
+    });
+    set({ model: derive({ ...s.model, beds, classes, env: { ...(s.model.env ?? DEFAULT_ENV), salinity: s.model.env?.salinity ?? 80000 } }), status: `Gave ${beds.length} beds a makeup from the interpretation` });
+  },
+
+  addCurves: (setName, curves, opts = {}) => {
+    const s = get();
+    if (!s.field && !curves.every((c) => c.depths)) return;
+    const base = s.field?.curves.find((c) => (c.set ?? "Input") === "Input")?.depths ?? s.field?.curves[0]?.depths;
+    const list = (s.field?.curves ?? []).slice();
+    const display = { ...s.display };
+    for (const c of curves) {
+      const st = styleFor(c.mnemonic, c.unit, c.description, c.values);
+      const f: FieldCurve = { mnemonic: c.mnemonic, unit: c.unit, description: c.description, family: c.family ?? st.family, depths: c.depths ?? base!, values: c.values, set: setName };
+      const i = list.findIndex((x) => x.mnemonic === c.mnemonic);
+      if (i >= 0) list[i] = f;
+      else list.push(f);
+      const k = `f:${c.mnemonic}`;
+      if (!display[k]) display[k] = { track: opts.track ? opts.track.id : st.track, color: st.color, min: st.min, max: st.max, log: st.log, width: 1.5, ...c.style };
+      else if (opts.track && !display[k].track && !opts.quiet) display[k] = { ...display[k], track: opts.track.id };
+    }
+    let top = s.field?.top ?? Infinity, bottom = s.field?.bottom ?? -Infinity;
+    for (const c of curves) if (c.depths) for (const d of c.depths) {
+      if (d < top) top = d;
+      if (d > bottom) bottom = d;
+    }
+    const tracks = opts.track && !s.tracks.some((t) => t.id === opts.track!.id) ? [...s.tracks, opts.track] : s.tracks;
+    set({ field: { name: s.field?.name ?? s.name, curves: list, top, bottom }, display, tracks });
+  },
+  renameCurve: (from, to) => {
+    const s = get();
+    const t = to.trim();
+    if (!s.field || !t || t === from || s.field.curves.some((c) => c.mnemonic === t)) return false;
+    const { [`f:${from}`]: d, ...rest } = s.display;
+    const swap = (k: string) => (k === `f:${from}` ? `f:${t}` : k);
+    set({
+      field: { ...s.field, curves: s.field.curves.map((c) => (c.mnemonic === from ? { ...c, mnemonic: t } : c)) },
+      display: { ...rest, [`f:${t}`]: d },
+      tracks: s.tracks.map((x) => (x.fills ? { ...x, fills: x.fills.map((f) => ({ ...f, a: swap(f.a), b: swap(f.b) })) } : x)),
+      auto: { ...s.auto, rtCurve: s.auto.rtCurve === from ? t : s.auto.rtCurve, rxoCurve: s.auto.rxoCurve === from ? t : s.auto.rxoCurve, edgeCurve: s.auto.edgeCurve === from ? t : s.auto.edgeCurve },
+      interp: { ...s.interp, roles: Object.fromEntries(Object.entries(s.interp.roles).map(([k, v]) => [k, v === from ? t : v])) },
+    });
+    return true;
+  },
+  removeCurves: (names) =>
+    set((s) => (s.field ? {
+      field: { ...s.field, curves: s.field.curves.filter((c) => !names.includes(c.mnemonic)) },
+      interp: { ...s.interp, roles: Object.fromEntries(Object.entries(s.interp.roles).filter(([, v]) => !names.includes(v!))) },
+    } : s)),
+  setTrack: (id, p) => set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, ...p } : t)) })),
+  ensureTrack: (t, before) =>
+    set((s) => {
+      if (s.tracks.some((x) => x.id === t.id)) return s;
+      const i = before ? s.tracks.findIndex((x) => x.id === before) : -1;
+      const tracks = s.tracks.slice();
+      tracks.splice(i < 0 ? tracks.length : i, 0, t);
+      return { tracks };
+    }),
+  removeTrack: (id) =>
+    set((s) => ({
+      tracks: s.tracks.filter((t) => t.id !== id),
+      display: Object.fromEntries(Object.entries(s.display).map(([k, d]) => [k, d.track === id ? { ...d, track: null } : d])),
+    })),
+  moveTrack: (id, by) =>
+    set((s) => {
+      const i = s.tracks.findIndex((t) => t.id === id);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= s.tracks.length) return s;
+      const tracks = s.tracks.slice();
+      [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
+      return { tracks };
+    }),
+  setInterp: (p) => set((s) => ({ interp: { ...s.interp, ...p } })),
+  setParams: (zone, p) =>
+    set((s) => {
+      if (!zone) return { interp: { ...s.interp, base: { ...s.interp.base, ...p } } };
+      return { interp: { ...s.interp, byZone: { ...s.interp.byZone, [zone]: { ...(s.interp.byZone[zone] ?? s.interp.base), ...p } } } };
+    }),
+  setZones: (zones) => set({ zones: zones.slice().sort((a, b) => a.top - b.top) }),
+  setSurvey: (stations) => set({ survey: stations.length ? { stations, path: tvdSurvey(stations) } : null }),
+
+  allWells: () => {
+    const s = get();
+    const data = snapshot(s);
+    return s.wells.some((w) => w.id === s.activeWell) ? s.wells.map((w) => (w.id === s.activeWell ? { ...w, data } : w)) : [...s.wells, { id: s.activeWell, data }];
+  },
+  newWell: (d) => {
+    const s = get();
+    // The starting sketch is replaced rather than kept as an empty well.
+    const keep = s.allWells().filter((w) => w.id !== s.activeWell || w.data.field || s.past.length > 0);
+    const id = uid("w");
+    set({ wells: [...keep, { id, data: d }], activeWell: id, ...d, past: [], future: [], selectedBed: null, brush: [], pick: null });
+  },
+  switchWell: (id) => {
+    const wells = get().allWells();
+    const w = wells.find((x) => x.id === id);
+    if (!w || id === get().activeWell) return;
+    set({ wells, activeWell: id, ...w.data, past: [], future: [], selectedBed: null, brush: [], pick: null });
+  },
+  closeWell: (id) => {
+    const s = get();
+    const wells = s.allWells().filter((w) => w.id !== id);
+    if (id !== s.activeWell) return set({ wells });
+    const next = wells[0] ?? { id: uid("w"), data: freshWell() };
+    set({ wells: wells.length ? wells : [next], activeWell: next.id, ...next.data, past: [], future: [], selectedBed: null, brush: [] });
+  },
+  loadExample: () => {
+    const e = exampleWell();
+    const las: LasFile = { version: [], well: [{ mnemonic: "WELL", unit: "", value: "Example 1 (synthetic)", description: "Well" }], params: [], other: "", curves: e.curves, nullValue: -999.25, wrap: false };
+    const w = wellFromLas("Example 1", las, get().tools)!;
+    w.name = "Example 1 (synthetic)";
+    w.core = e.core;
+    w.pressures = e.pressures;
+    w.survey = { stations: e.survey, path: tvdSurvey(e.survey) };
+    w.zones = [
+      { id: uid("z"), name: "Upper", top: 8626, base: 8744 },
+      { id: uid("z"), name: "Lower", top: 8804, base: 8935 },
+    ];
+    w.model = { ...w.model, env: e.truth.env, classes: e.truth.classes, borehole: e.truth.borehole };
+    w.interp.base = { ...w.interp.base, rhow: 1.02, rhoh: 0.72, iterate: true, sw: { ...w.interp.base.sw, phish: 0.12, rw: 0.034, tempF: 185 } };
+    get().newWell(w);
+    get().buildModelFromField();
+    set({ status: "Loaded the synthetic example: logs, core, pressures and a well survey" });
+  },
+  mergeLas: (las, fileName) => {
+    const dc = las.curves[0];
+    const s = get();
+    if (!dc || !s.field) return [];
+    const k = depthScale(dc.unit);
+    const depths = dc.data.map((d) => d * k);
+    const have = new Set(s.field.curves.map((c) => c.mnemonic));
+    const added: CurveInput[] = [];
+    for (const c of las.curves.slice(1)) {
+      if (!c.data.some(Number.isFinite)) continue;
+      let m = c.mnemonic;
+      for (let i = 2; have.has(m); i++) m = `${c.mnemonic}_${i}`;
+      have.add(m);
+      added.push({ mnemonic: m, unit: c.unit, description: c.description || fileName, values: c.data, depths });
+    }
+    s.addCurves("Input", added);
+    return added.map((c) => c.mnemonic);
+  },
 }));
+
+export const snapshot = (s: State): WellData => Object.fromEntries(WELL_KEYS.map((k) => [k, s[k]])) as unknown as WellData;
+export const depthScale = (unit: string) => (/^M$|^METER|^METRE/i.test(unit.trim()) ? 3.28084 : 1);
+
+/** Well record with recognized curves, scales and tracks from a parsed file. */
+export function wellFromLas(fileName: string, las: LasFile, tools: ToolSpec[]): WellData | null {
+  const depthCurve = las.curves[0];
+  if (!depthCurve) return null;
+  const toFt = depthScale(depthCurve.unit);
+  const depths = depthCurve.data.map((d) => d * toFt);
+  const curves: FieldCurve[] = [];
+  const display: Record<string, CurveDisplay> = baseDisplay(tools);
+  const used = new Set<string>(["model", "ind", "shallow"]);
+  for (const c of las.curves.slice(1)) {
+    // Skip all-null curves.
+    if (!c.data.some((v) => Number.isFinite(v))) continue;
+    const st = styleFor(c.mnemonic, c.unit, c.description, c.data);
+    curves.push({ mnemonic: c.mnemonic, unit: c.unit, description: c.description, family: st.family, depths, values: c.data, set: "Input" });
+    display[`f:${c.mnemonic}`] = { track: st.track, color: st.color, min: st.min, max: st.max, log: st.log, width: 1.5 };
+    if (st.track) used.add(st.track);
+  }
+  // One shared resistivity scale fitted to the data (field, model and simulated
+  // curves must share it to be comparable): 1–99% range snapped to 1-2-5 steps,
+  // at least two decades wide.
+  const resVals: number[] = [];
+  for (const c of curves) {
+    if (!c.family.startsWith("res") || c.family === "resOther") continue;
+    for (let i = 0; i < c.values.length; i += 2) if (c.values[i] > 0) resVals.push(c.values[i]);
+  }
+  if (resVals.length > 10) {
+    const r = robustRange(resVals);
+    if (r && r[0] > 0) {
+      let lo = snap125(r[0], false);
+      let hi = snap125(r[1], true);
+      while (hi / lo < 99.9) {
+        lo = snap125(lo / 2.01, false);
+        if (hi / lo < 99.9) hi = snap125(hi * 2.01, true);
+      }
+      for (const [k, d] of Object.entries(display)) {
+        const isRes = k.startsWith("m:") || k.startsWith("s:") || (k.startsWith("f:") && d.log && d.min === RES.min && d.max === RES.max);
+        if (isRes) display[k] = { ...d, min: lo, max: hi };
+      }
+    }
+  }
+  // Several curves of the same family: vary their colors so they stay distinguishable.
+  const famCount: Record<string, number> = {};
+  for (const c of curves) {
+    const k = `f:${c.mnemonic}`;
+    const n = (famCount[c.family] = (famCount[c.family] ?? 0) + 1);
+    if (n > 1) display[k] = { ...display[k], color: shade(display[k].color, n) };
+  }
+  const tracks: TrackDef[] = FIELD_TRACK_ORDER.filter((id) => used.has(id)).map((id) => ({
+    id,
+    title: id === "shallow" ? "Shallow · laterolog" : id === "ind" ? "Deep · induction" : TRACK_TITLES[id],
+  }));
+
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const d of depths) {
+    if (Number.isFinite(d)) {
+      top = Math.min(top, d);
+      bottom = Math.max(bottom, d);
+    }
+  }
+  const pick = (fams: Family[]) => {
+    for (const f of fams) {
+      const c = curves.find((x) => x.family === f);
+      if (c) return c.mnemonic;
+    }
+    return null;
+  };
+  const auto: AutoSettings = {
+    ...noAuto(),
+    rtCurve: pick(["resDeep", "resMedium"]),
+    rxoCurve: pick(["resShallow", "resMedium"]),
+  };
+  const roles = guessRoles(curves);
+  if (!auto.rtCurve && roles.rt) auto.rtCurve = roles.rt;
+  const por = tracks.find((t) => t.id === "por");
+  if (por && roles.rhob && roles.nphi) por.fills = [crossover(`f:${roles.rhob}`, `f:${roles.nphi}`)];
+  // Simulated porosity-type curves stay hidden until asked for, so field logs read clearly.
+  for (const k of Object.keys(display)) if (k.startsWith("n:")) display[k] = { ...display[k], track: null };
+  const v = las.well.find((h) => h.mnemonic.toUpperCase() === "WELL");
+  const name = v && v.value && !/^unknown$/i.test(v.value) ? v.value : fileName.replace(/\.[^.]+$/, "");
+  const w = freshWell();
+  return {
+    ...w, name, header: [...las.well, ...las.params], field: { name: fileName, curves, top, bottom }, display, tracks, auto,
+    view: Number.isFinite(top) ? { top, bottom: Math.min(bottom, top + 300) } : w.view,
+    interp: { ...w.interp, roles, base: guessParams(curves, roles) },
+  };
+}
 
 /** Snap a positive value down/up to the 1-2-5 sequence. */
 export function snap125(x: number, up: boolean): number {
