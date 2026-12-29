@@ -100,20 +100,24 @@ export function SonicPlot() {
     const m = Math.max(...Array.from(w, Math.abs)) || 1;
     return { x: Array.from(w, (_, i) => (i * r.wf.dt) / 1000), y: Array.from(w, (v) => r.wf.offsets[k] + (0.42 * v) / m), color: "#257de0", width: 1.2 };
   });
+  const heat = stcHeat(r.stc);
   const z0 = 9.6, z1 = 13.9;
   const arr = (dt: number, tag: string): Line => ({ x: [(dt * r.wf.offsets[0]) / 1000, (dt * 13.5) / 1000], y: [r.wf.offsets[0], 13.5], dash: [4, 3], tag });
   return (
     <div className="stack">
       <Plot height={320} name="Waveforms" x={{ label: "Time (ms)", min: 0, max: q.tMax }} y={{ label: "Source to receiver (ft)", min: z1, max: z0 }} lines={[...lines, arr(q.dtc, "P"), ...(q.dts < q.dtf ? [arr(q.dts, "S")] : []), arr(q.dtf, "mud")]} />
       <Plot height={320} name="Coherence" x={{ label: "Slowness (µs/ft)", min: 40, max: r.sMax }} y={{ label: "Time at first receiver (ms)", min: 0, max: r.stc.time[r.stc.time.length - 1] / 1000 }}
-        heat={{ nx: r.stc.time.length, ny: r.stc.slowness.length, v: [], x: [0, 1], y: [0, 1], max: 1, ...transpose(r.stc) }} points={[{ x: r.stc.peaks.map((p) => p.dt), y: r.stc.peaks.map((p) => p.t / 1000), color: "#f47230", r: 4, name: "Picked arrivals", label: (i) => `${f(r.stc.peaks[i].dt, 1)} µs/ft, coherence ${f(r.stc.peaks[i].coh)}` }]} />
+        heat={heat} points={[{ x: r.stc.peaks.map((p) => p.dt), y: r.stc.peaks.map((p) => p.t / 1000), color: "#f47230", r: 4, name: "Picked arrivals", label: (i) => `${f(r.stc.peaks[i].dt, 1)} µs/ft, coherence ${f(r.stc.peaks[i].coh)}` }]} />
       <div className="pad"><table className="tbl"><thead><tr><th>Arrival</th><th>Slowness (µs/ft)</th><th>Coherence</th></tr></thead><tbody>{r.stc.peaks.map((p, i) => <tr key={i}><td>{near(p.dt, q)}</td><td>{f(p.dt, 1)}</td><td>{f(p.coh)}</td></tr>)}</tbody></table>
         <Hint>True values: {sig(q.dtc)} and {sig(q.dts)} µs/ft.</Hint></div>
     </div>
   );
 }
 const near = (dt: number, q: SS) => ([["Compressional", q.dtc], ["Shear or pseudo-Rayleigh", q.dts], ["Mud or Stoneley", q.dtf * 1.05]] as Array<[string, number]>).sort((a, b) => Math.abs(a[1] - dt) - Math.abs(b[1] - dt))[0][0];
-function transpose(s: Stc) {
+/** Coherence is stored slowness-first; the image wants one row per time. */
+function stcHeat(s: Stc) {
   const nx = s.slowness.length, ny = s.time.length;
-  return { nx, ny, v: s.coh, order: "st", x: [s.slowness[0], s.slowness[nx - 1]] as [number, number], y: [0, s.time[ny - 1] / 1000] as [number, number] };
+  const v = new Float32Array(nx * ny);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) v[j * nx + i] = s.coh[i * ny + j];
+  return { nx, ny, v, x: [s.slowness[0], s.slowness[nx - 1]] as [number, number], y: [0, s.time[ny - 1] / 1000] as [number, number], max: 1 };
 }

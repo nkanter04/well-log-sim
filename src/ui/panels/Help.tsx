@@ -1,0 +1,82 @@
+import { Section } from "../kit";
+import { FUNCTION_NAMES } from "../../petro/expr";
+
+const T = (p: { rows: Array<[string, string]> }) => <table className="tbl kv"><tbody>{p.rows.map(([a, b]) => <tr key={a}><td>{a}</td><td>{b}</td></tr>)}</tbody></table>;
+
+export function HelpPanel() {
+  return (
+    <div className="prose">
+      <Section title="A first interpretation">
+        <ol>
+          <li>Open a LAS or CSV file. Curves are matched to gamma ray, density, neutron, resistivity and so on. Check the matches under Data.</li>
+          <li>Look at the caliper and correct or blank bad hole before anything else.</li>
+          <li>In Interpret, read shale values from a thick shale, then find Rw in a clean water zone.</li>
+          <li>Run the interpretation. Results update as you change a value.</li>
+          <li>Check it: core porosity, a Pickett plot, and the shale distribution plot.</li>
+          <li>Add zones under Data and read net pay. Run Uncertainty before you quote one number.</li>
+          <li>In thin beds, build a model and invert it. Compare simulated and measured logs.</li>
+        </ol>
+      </Section>
+      <Section title="Shale, porosity and saturation" open={false}>
+        <T rows={[
+          ["Shale volume", "Gamma-ray index with linear, Larionov, Clavier or Stieber transforms. Or neutron-density separation. Or horizontal and vertical resistivity."],
+          ["Porosity", "Shale-corrected density and neutron, averaged as root mean square. The hydrocarbon correction repeats porosity and saturation until both settle."],
+          ["Archie", "Clean rock, or water salty enough to hide the shale."],
+          ["Laminated", "Horizontal resistivity is shale and sandstone in parallel. Archie then applies to the sandstone alone. It has no answer when measured resistivity is lower than the shale can explain."],
+          ["Dispersed or mixed", "Simandoux, Indonesia, Juhasz, dual water and Waxman-Smits. Each needs its own shale values."],
+          ["Effective and total", "Results give the shale-free part of bulk volume (PHIE, SW) and total values with bound water (PHIT, SWT). Compare core with the matching pair."],
+          ["Hydrocarbon thickness", "Sum of porosity × (1 − Sw) × thickness, in true vertical feet when there is a survey."],
+        ]} />
+      </Section>
+      <Section title="Simulated logs" open={false}>
+        <T rows={[
+          ["Live resistivity", "Vertical and radial response functions with a skin-effect correction. Fast enough to follow a mouse, approximate across high contrasts."],
+          ["Accurate induction", "Full layered-earth solution for coils in dipping, anisotropic beds. No borehole or invasion."],
+          ["Laterolog", "Two-dimensional finite-difference solution with borehole and invasion, for a generic dual tool."],
+          ["LWD propagation", "Phase and attenuation resistivity in layered, dipping, anisotropic beds."],
+          ["Nuclear", "Density, neutron, photoelectric, gamma ray and capture cross section from the rock makeup, smoothed by each tool's vertical response. Not a particle transport simulation, so neutron matrix, gas and shale effects are approximations."],
+          ["NMR", "Clay, capillary and free-fluid peaks, with hydrocarbon relaxing at its bulk rate. Water-wet rock."],
+          ["Sonic", "Monopole waveforms in a fluid-filled hole without a tool, then slowness-time coherence."],
+          ["Invasion", "One-dimensional radial two-phase flow with salt mixing. No gravity and a fixed filtrate rate."],
+        ]} />
+        <p className="hint">Tool designs differ between companies and the exact ones are private. These are generic tools: expect the right shape and trend, and do not expect a match to the last percent with a contractor's simulator.</p>
+      </Section>
+      <Section title="Inversion and uncertainty" open={false}>
+        <T rows={[
+          ["Depth by depth", "Damped least squares on log misfit scaled by noise. Quick, but each depth stands alone, so thin beds stay smeared."],
+          ["Bed by bed", "The same idea through the tool simulators, which takes shoulder beds and invasion into account. Bed boundaries are fixed."],
+          ["Sampling", "Markov chain Monte Carlo around the best fit. Low and High hold 80 % of the samples."],
+          ["Misfit", "About 1 means the logs are matched to within their noise. Above 2, the rock description is wrong somewhere: bad hole, another mineral, wrong shale values."],
+          ["Net pay uncertainty", "Every run draws one full set of parameters, so errors are shared by all depths. Model choice is not included."],
+        ]} />
+      </Section>
+      <Section title="Core, rock types and pressure" open={false}>
+        <T rows={[
+          ["Classes", "Best split of log pore-throat radius, flow zone indicator or reservoir quality index."],
+          ["Prediction", "Random forest from logs, tested on whole core intervals that were left out."],
+          ["Saturation-height", "Leverett J with Sw = Swirr + a·J^b for each class."],
+          ["Contacts", "Straight-line fits to pressure against true vertical depth. Density is gradient ÷ 0.433."],
+          ["Buildup", "Horner for radial flow, spherical time for probes, with the logarithmic derivative."],
+        ]} />
+      </Section>
+      <Section title="Files, units and formulas" open={false}>
+        <T rows={[
+          ["Opens", "LAS 1.2 and 2.0, CSV and text tables, and project files (.wls)."],
+          ["Saves", "LAS with results, CSV tables, plot images, and one project file with every well."],
+          ["Depth", "Feet inside the app. Files in metres are converted when opened."],
+          ["Neutron", "Limestone units. Set the curve's own units under Interpret."],
+          ["Where data goes", "Nowhere. Everything runs in this browser. A copy of the open project is kept in this browser so that a refresh does not lose it. New clears that copy."],
+          ["Formula functions", FUNCTION_NAMES.join(", ")],
+        ]} />
+      </Section>
+      <Section title="Keys and mouse" open={false}>
+        <T rows={[["Drag", "Move along the well"], ["Wheel, Ctrl+wheel", "Scroll, zoom"], ["Drag a dashed line", "Move a bed boundary on the Model track"], ["Double-click the Model track", "Split a bed"], ["Delete", "Remove the selected bed"], ["Ctrl+Z, Ctrl+Y", "Undo, redo model changes"], ["Ctrl+O, Ctrl+S", "Open, save project"], ["Esc", "Clear selection"]]} />
+      </Section>
+      <Section title="References" open={false}>
+        <ul className="refs">
+          {["Archie, 1942, Trans. AIME 146", "Poupon et al., 1954, laminated shaly sandstone; Poupon and Leveaux, 1971, Indonesia equation", "Simandoux, 1963; Waxman and Smits, 1968; Clavier et al., 1984, dual water; Juhasz, 1981", "Larionov, 1969; Stieber, 1970; Clavier et al., 1971, gamma-ray transforms", "Gaymard and Poupon, 1968, neutron-density in hydrocarbon rock", "Thomas and Stieber, 1975, shale distribution", "Doll, 1949; Moran and Kunz, 1962, induction response", "Batzle and Wang, 1992, fluid properties; Gassmann, 1951", "Kimball and Marzetta, 1984, slowness-time coherence", "Leverett, 1941; Brooks and Corey, 1964; Amaefule et al., 1993, flow units; Pittman, 1992, pore-throat radius", "Horner, 1951; Bourdet et al., 1989, pressure derivative"].map((r) => <li key={r}>{r}</li>)}
+        </ul>
+      </Section>
+    </div>
+  );
+}
