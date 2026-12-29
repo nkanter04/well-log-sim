@@ -72,6 +72,22 @@ describe("pore-scale simulation", () => {
     // Same seed, same rock.
     expect(makePack({ n: 40, across: 4, sorting: 0.2, phi: 0.22, seed: 2 }).pore).toEqual(im.pore);
   }, 30000);
+  it("parallel tubes: resistivity index is 1/Sw, so n is 1", () => {
+    const m = make(40, false, (x, y) => Math.hypot(x - 11, y - 11) < 9 || Math.hypot(x - 29, y - 29) < 5), r = analyzePores(m, 1);
+    const p = r.ri.filter((q) => q.sw < 0.3);
+    expect(p.length).toBeGreaterThan(0);
+    for (const q of p) expect(q.ri * q.sw).toBeCloseTo(1, 1);
+  }, 30000);
+  it("n of a generated sandstone settles near 2 once steps are resolved", () => {
+    // Refining the same rock from 96 to 128 voxels gave 1.9 to 2.25 at low saturation in both.
+    const o = { across: 4, sorting: 0.25, phi: 0.22, seed: 1 }, r = analyzePores(makePack({ ...o, n: 24 }), 30, undefined, 0, makePack({ ...o, n: 96 }));
+    expect(r.nOk).toBe(true);
+    expect(r.n).toBeGreaterThan(1.85);
+    expect(r.n).toBeLessThan(2.4);
+    expect(r.ri.some((q) => !q.ok)).toBe(true);
+    expect(r.filled.length).toBe(96 ** 3);
+    expect(r.speed.length).toBe(24 ** 3);
+  }, 60000);
   it("mercury entry pressure and raw images", () => {
     // Washburn: 107 psi·µm at 480 mN/m and 140 degrees.
     expect(pcOf(1, 480, 140)).toBeCloseTo(106.7, 0);

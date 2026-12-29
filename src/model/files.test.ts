@@ -25,6 +25,24 @@ describe("DLIS", () => {
     expect(decode(18, [0x81, 0x00])).toBe(256);
     expect(decode(18, [0xc0, 0x01, 0x00, 0x00])).toBe(65536);
   });
+  it("varied record layouts read the same as dlisio reads them", async () => {
+    // Random made-up files: split and padded segments, checksums, encrypted records, invariant and
+    // default attributes, repeated tables, many number codes. One has tape marks, one has no label.
+    const all = JSON.parse(readFileSync("src/las/fixtures/varied.json", "utf8")) as Record<string, Array<{ file: number; well: string; name: string; unit: string; cols: Array<[string, Array<number | null>]> }>>;
+    const feet: Record<string, number> = { m: 3.28084, ft: 1, in: 1 / 12, "0.1 in": 1 / 120 };
+    for (const [n, want] of Object.entries(all)) {
+      const got = readDlis(await load(`varied-${n}.dlis`).arrayBuffer());
+      expect(got.map((g) => [g.file, g.name])).toEqual(want.map((w) => [w.file, w.name]));
+      want.forEach((w, k) => {
+        expect(got[k].las.well.find((h) => h.mnemonic === "WELL")?.value).toBe(w.well);
+        const depth = w.cols[0][1] as number[], order = depth.map((_, i) => i).sort((a, b) => depth[a] - depth[b]);
+        w.cols.forEach(([, v], j) => order.forEach((i, row) => {
+          const x = v[i], e = j === 0 ? x! * feet[w.unit] : x === null || Math.abs(x + 999.25) < 1e-3 ? NaN : x, g = got[k].las.curves[j].data[row];
+          if (Number.isNaN(e)) expect(g).toBeNaN(); else expect(Math.abs(g - e)).toBeLessThanOrEqual(1e-6 * Math.max(1, Math.abs(e)));
+        }));
+      });
+    }
+  });
   it("reads every logical file and frame", async () => {
     const fr = readDlis(await load("synthetic.dlis").arrayBuffer());
     expect(fr.map((f) => [f.file, f.name, f.samples, f.las.curves.length])).toEqual([[1, "MAIN", 60, 4], [1, "SLOW", 20, 2], [2, "MAIN", 60, 4]]);

@@ -74,7 +74,7 @@ export function HelpPanel() {
           ["Permeability", "Slow viscous flow through the pore voxels, by a lattice Boltzmann method."],
           ["Formation factor", "Electric current through the connected brine. m = −ln F ÷ ln φ. Grains do not conduct, so clay is not covered."],
           ["Drainage", "Largest spheres that fit and can be reached from one end. Water is never trapped."],
-          ["Saturation exponent", "From the brine left at each drainage step, plus a surface film. Voxels miss water held in fine corners, so n tends to read high, more so in coarse images."],
+          ["Saturation exponent", "From the brine left at each drainage step, plus a surface film. Generated rocks use about 24 voxels per grain here. Steps with throats under 1.5 voxels in radius miss water held in corners, so they are drawn in gray and left out of the fit."],
         ]} />
       </Section>
       <Section title="Files, units and formulas" open={false}>
