@@ -19,9 +19,12 @@ export function toStandard(role: InputRole, unit: string, v: A): A {
     }
     return pct || (n > 0 && big > 0.5 * n) ? v.map((x) => x / 100) : v;
   }
+  if (role === "drho") return /K(G)?\/M3/.test(u) ? v.map((x) => x / 1000) : v;
+  // Potassium comes in percent or as a weight fraction.
+  if (role === "k") return /^(%|PCT|PERCENT|WT%)$/.test(u) || !(Math.max(0, ...Array.from(v).filter(Number.isFinite).slice(0, 50000)) < 0.2) ? v : v.map((x) => x * 100);
   if (role === "rhob") return /K(G)?\/M3/.test(u) ? v.map((x) => x / 1000) : v;
   if (role === "dt" || role === "dts") return /US\/M/.test(u) ? v.map((x) => x / 3.28084) : v;
-  if (role === "cali") return u === "MM" ? v.map((x) => x / 25.4) : u === "CM" ? v.map((x) => x / 2.54) : v;
+  if (role === "cali" || role === "bs") return u === "MM" ? v.map((x) => x / 25.4) : u === "CM" ? v.map((x) => x / 2.54) : v;
   return v;
 }
 

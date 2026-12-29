@@ -133,6 +133,21 @@ export function exampleWell(seed = 3, site: ExampleSite = EXAMPLE_FIELD[0]): Exa
     { mnemonic: "RH", unit: "OHMM", description: "Horizontal resistivity (synthetic)", data: mult(avg((i) => truth.beds[i].rt), 0.02) },
     { mnemonic: "RV", unit: "OHMM", description: "Vertical resistivity (synthetic)", data: mult(avg((i) => truth.beds[i].rv ?? truth.beds[i].rt), 0.03) },
   ];
+  // Extra logs draw from their own noise so the ones above stay as they were.
+  const q = rng(seed + 100);
+  const gr = curves[0].data, w0 = at(8952), w1 = at(8960);
+  // One washed-out stretch in the lowest shale, for trying the hole-condition tools.
+  const wash = d.map((z) => (z >= w0 && z <= w1 ? Math.sin((Math.PI * (z - w0)) / (w1 - w0)) : 0));
+  curves.find((c) => c.mnemonic === "CALI")!.data.forEach((v, i, a) => (a[i] = v + 5 * wash[i]));
+  curves.find((c) => c.mnemonic === "RHOB")!.data.forEach((v, i, a) => (a[i] = v - 0.45 * wash[i]));
+  curves.push(
+    { mnemonic: "BS", unit: "IN", description: "Bit size", data: d.map(() => 8.5) },
+    { mnemonic: "DRHO", unit: "G/C3", description: "Density correction (synthetic)", data: d.map((_, i) => 0.01 + 0.006 * q.normal() + 0.2 * wash[i]) },
+    { mnemonic: "RXO", unit: "OHMM", description: "Flushed-zone resistivity, shallow pad (synthetic)", data: avg((i) => truth.beds[i].rxo).map((v) => v * Math.exp(0.02 * q.normal())) },
+    { mnemonic: "THOR", unit: "PPM", description: "Thorium (synthetic)", data: gr.map((v) => (0.44 * v) / 3.93 + 0.2 * q.normal()) },
+    { mnemonic: "URAN", unit: "PPM", description: "Uranium (synthetic)", data: gr.map((v) => (0.2 * v) / 8.09 + 0.1 * q.normal()) },
+    { mnemonic: "POTA", unit: "%", description: "Potassium (synthetic)", data: gr.map((v) => (0.36 * v) / 16.32 + 0.04 * q.normal()) },
+  );
   curves.unshift({ mnemonic: "DEPT", unit: "F", description: "Measured depth", data: d });
   const core: CoreSample[] = [];
   for (let x = at(8630); x < at(8740); x += 1.5) {

@@ -8,11 +8,13 @@ export interface PressurePoint { depth: number; p: number; fluid: "hc" | "water"
 export interface WellHead { x: number; y: number; kb: number }
 export interface Zone { id: string; name: string; top: number; base: number }
 
-export type InputRole = "gr" | "rhob" | "nphi" | "dt" | "dts" | "pef" | "rt" | "rv" | "rxo" | "cali" | "csh";
+export type InputRole = "gr" | "rhob" | "nphi" | "dt" | "dts" | "pef" | "rt" | "rv" | "rxo" | "cali" | "csh" | "sp" | "bs" | "drho" | "th" | "u" | "k";
 export const ROLES: Array<{ id: InputRole; name: string }> = [
   { id: "gr", name: "Gamma ray" }, { id: "rhob", name: "Density" }, { id: "nphi", name: "Neutron" }, { id: "pef", name: "Photoelectric" },
   { id: "dt", name: "Compressional sonic" }, { id: "dts", name: "Shear sonic" }, { id: "rt", name: "Deep / horizontal R" },
   { id: "rv", name: "Vertical R" }, { id: "rxo", name: "Shallow R" }, { id: "cali", name: "Caliper" }, { id: "csh", name: "Shale volume input" },
+  { id: "sp", name: "Spontaneous potential" }, { id: "bs", name: "Bit size" }, { id: "drho", name: "Density correction" },
+  { id: "th", name: "Thorium" }, { id: "u", name: "Uranium" }, { id: "k", name: "Potassium" },
 ];
 export interface InterpState {
   /** Curve mnemonic for each input. */

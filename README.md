@@ -26,6 +26,10 @@ npm run gen:weights  # regenerate the focusing filters after changing their desi
 | Model | Build beds from logs or from a list of boundaries. Drag boundaries. Give each bed rock, shale and fluid volumes |
 | Simulate | Live array induction, laterolog, density, neutron, photoelectric, gamma ray, sonic. Layered-earth induction and LWD, and 2D laterolog on request |
 | Interpret | Shale volume, porosity, saturation (Archie, laminated, Simandoux, Indonesia, Waxman-Smits, dual water, Juhasz), permeability, net pay, Monte Carlo uncertainty. Parameters can differ by zone |
+| Log quality | Flag bad hole, repair a log from the others with a tested error, balance logs between wells |
+| Minerals | Mineral volumes from several logs, M-N and matrix density-U plots, clay type from thorium and potassium, organic carbon |
+| Fluids | Rw from SP, flushed-zone saturation, movable hydrocarbon, hydrocarbon density, running totals of hydrocarbon, storage and flow |
+| Mechanics | Shear estimate, impedance logs, vertical and horizontal stress, pore pressure, rock strength, mud weight limits for vertical wells |
 | Crossplots | Neutron-density, Pickett, Thomas-Stieber, Buckles, photoelectric-density, histograms and any two curves. Selected points are shaded on the logs |
 | Invert | Joint inversion of several logs at each depth, bed-by-bed inversion through the tool simulators, and sampling for uncertainty |
 | Rock types | Winland, flow zone indicator and reservoir quality index classes, random-forest prediction, saturation-height, Lorenz plot |
@@ -46,6 +50,7 @@ Methods, limits and references are listed in the app under **Methods**.
 - The DLIS reader matches dlisio on 200 randomly structured made-up files. It has not yet been tried on a contractor file.
 - The live induction is an approximation meant for editing. Its 90-in curve overshoots by about 20 % next to beds about 40 ft thick. Use the layered-earth solution for final comparisons.
 - The simulated tools are generic, because the exact designs are private. Expect the right shape and trend, not a contractor's numbers.
+- Mineral volumes, SP, flushed-zone and mechanics methods are tested on synthetic data only. Strength, stress and organic carbon need local calibration.
 - Nuclear logs come from volumetric mixing and vertical response functions, not particle transport.
 
 ## Limits

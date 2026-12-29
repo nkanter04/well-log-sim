@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore, type CurveDisplay } from "../model/store";
 import { NUC_CURVES } from "../physics/nuclear";
-import { compPaint, columnLegend, volumesPaint, classesPaint, t2Paint } from "./columns";
+import { compPaint, columnLegend, volumesPaint, classesPaint, t2Paint, mineralsPaint, mineralsLegend, mineralCurves } from "./columns";
 import { TrackMenu } from "./TrackMenu";
 import { Overview } from "./Overview";
 import { tvdAt } from "../petro/curveops";
@@ -159,6 +159,7 @@ export function Tracks() {
       volumes: volumesPaint(fc("CSH"), fc("PHIE"), fc("SW")),
       classes: classesPaint(fc("RCLASS"), classNames),
       t2: t2Paint(t2),
+      minerals: mineralsPaint(field?.curves ?? []),
     };
   }, [model, field, classNames, t2]);
 
@@ -180,6 +181,7 @@ export function Tracks() {
     if (t.kind === "volumes") return has("CSH") && has("PHIE") && has("SW");
     if (t.kind === "classes") return has("RCLASS");
     if (t.kind === "t2") return !!t2;
+    if (t.kind === "minerals") return mineralCurves(field?.curves ?? []).length > 0;
     return t.id === "model" || (byTrack.get(t.id)?.length ?? 0) > 0;
   });
   // Bring newly added result tracks into view.
@@ -274,7 +276,7 @@ export function Tracks() {
             fills={t.fills}
             width={t.width}
             paint={t.kind && t.kind !== "curves" ? paints[t.kind] : undefined}
-            head={t.kind && t.kind !== "curves" ? columnLegend(t.kind, model, classNames) : undefined}
+            head={t.kind === "minerals" ? mineralsLegend(field?.curves ?? []) : t.kind && t.kind !== "curves" ? columnLegend(t.kind, model, classNames) : undefined}
             onHead={() => setMenu(menu === t.id ? null : t.id)}
             highlight={highlight}
             headerRows={headerRows}
