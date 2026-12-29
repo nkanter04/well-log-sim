@@ -135,6 +135,20 @@ export function tvdSurvey(st: Station[]): Array<Station & { tvd: number; ns: num
   });
   return out;
 }
+/** Vertical depth and sideways offset (ft) at a measured depth. */
+export function positionAt(sv: ReturnType<typeof tvdSurvey>, md: number): { tvd: number; ns: number; ew: number } {
+  const tvd = tvdAt(sv, md);
+  if (!sv.length || md <= sv[0].md) return { tvd, ns: 0, ew: 0 };
+  const last = sv[sv.length - 1], R = Math.PI / 180;
+  if (md >= last.md) {
+    const h = (md - last.md) * Math.sin(last.inc * R);
+    return { tvd, ns: last.ns + h * Math.cos(last.azi * R), ew: last.ew + h * Math.sin(last.azi * R) };
+  }
+  let i = 0;
+  while (sv[i + 1].md < md) i++;
+  const f = (md - sv[i].md) / (sv[i + 1].md - sv[i].md);
+  return { tvd, ns: sv[i].ns + f * (sv[i + 1].ns - sv[i].ns), ew: sv[i].ew + f * (sv[i + 1].ew - sv[i].ew) };
+}
 export function tvdAt(sv: Array<{ md: number; tvd: number; inc: number }>, md: number): number {
   if (!sv.length) return md;
   const last = sv[sv.length - 1];

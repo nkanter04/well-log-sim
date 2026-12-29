@@ -4,7 +4,7 @@ import { readPressures } from "../../model/imports";
 import { tvdOf } from "../../model/interp";
 import { contact, derivative, gradientDensity, horner, lineFit, pressure, sphericalBuildup, type LineFit, type TestRock } from "../../petro/welltest";
 import type { PressurePoint } from "../../model/well";
-import { download, f, Grid, Hint, Num, NumField, openFile, Pick, PickField, Section, sig, Tabs, toCsv } from "../kit";
+import { download, f, Grid, Hint, Num, NumField, loadTable, Pick, PickField, Section, sig, Tabs, toCsv } from "../kit";
 import { Plot, span } from "../Plot";
 
 interface TS { tab: "grad" | "trans"; mode: "radial" | "spherical"; rock: TestRock; rp: number; q: number; tp: number; tb: number; from: number; to: number; set: (p: Partial<TS>) => void }
@@ -35,12 +35,8 @@ function Gradients({ s }: { s: State }) {
   const { hc, water, c } = fits(s);
   const up = (i: number, p: Partial<PressurePoint>) => s.patch({ pressures: s.pressures.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const load = async () => {
-    const [file] = await openFile(".csv,.txt");
-    if (!file) return;
-    try {
-      const v = readPressures(await file.text());
-      s.patch({ pressures: v, status: `Loaded ${v.length} pressures from ${file.name}` });
-    } catch (e) { s.setStatus(e instanceof Error ? e.message : String(e)); }
+    const v = await loadTable("formation pressures", readPressures, (x) => x.length);
+    if (v) s.patch({ pressures: v.value, status: `Loaded ${v.value.length} pressures from ${v.from}` });
   };
   const row = (n: string, l: LineFit | null) => l && <tr><td>{n}</td><td>{f(l.slope, 4)}</td><td>{f(gradientDensity(l.slope), 3)}</td><td>{f(l.r2, 4)}</td><td>{l.n}</td></tr>;
   return (

@@ -3,13 +3,14 @@ import { create } from "zustand";
 import { useStore, uid, type CurveInput, type FieldCurve } from "../../model/store";
 import { classify, robustRange } from "../../las/catalog";
 import { ROLES, type InputRole, type Zone } from "../../model/well";
-import { exportLas, readCore, readCurves, readSurvey, readTops } from "../../model/imports";
+import { exportLas, readCore, readSurvey, readTops } from "../../model/imports";
+import { LOG_FILES, readLogs } from "../../model/files";
 import { bestShift, clipRange, despike, gaussianFilter, meanFilter, medianFilter, medianStep, resample, shiftDepths, type Tie } from "../../petro/curveops";
 import { evaluate, FUNCTION_NAMES } from "../../petro/expr";
 import { curveLookup, gridOf, onGrid, openExample } from "../../model/interp";
 import { deviationCurves, surveyFromCurves } from "../../model/attach";
 import { pickFiles, openAny } from "../App";
-import { Check, download, f, Field, Grid, Hint, Num, NumField, openFile, Pick, PickField, Section, sig, Tabs } from "../kit";
+import { Check, choose, download, f, Field, Grid, Hint, loadTable, Num, NumField, openFile, Pick, PickField, Section, sig, Tabs } from "../kit";
 import { Plot, span, type Line } from "../Plot";
 void openAny;
 
@@ -21,7 +22,7 @@ export function DataPanel() {
     return (
       <>
         <Section title="Start">
-          <Hint>Open a LAS 2.0 file or a CSV table with a depth column. Curves are recognized by name and unit, and placed on standard tracks. Files stay in your browser and are not uploaded.</Hint>
+          <Hint>Open a LAS 2.0, DLIS or Excel file, or a CSV table with a depth column. Curves are recognized by name and unit, and placed on standard tracks. Files stay in your browser and are not uploaded.</Hint>
           <button className="primary full" onClick={pickFiles}>Open log file…</button>
           <button className="full" onClick={openExample}>Load the synthetic example well</button>
           <Hint>The example has calculated logs with noise, core plugs, formation pressures and a well survey, so every module can be tried without your own data.</Hint>
@@ -48,10 +49,12 @@ function WellSection() {
       <Field label="Name"><input className="num" value={s.name} onChange={(e) => s.patch({ name: e.target.value })} /></Field>
       <div className="row">
         <button onClick={async () => {
-          for (const x of await openFile(".las,.csv,.txt", true)) {
+          for (const x of await openFile(LOG_FILES, true)) {
             try {
-              const added = s.mergeLas(readCurves(x.name, await x.text()), x.name);
-              s.setStatus(`Added ${added.join(", ")} from ${x.name}`);
+              for (const p of await choose(`${x.name} holds several sets of logs`, await readLogs(x), true)) {
+                const added = useStore.getState().mergeLas(p.value, x.name);
+                s.setStatus(`Added ${added.join(", ")} from ${x.name}`);
+              }
             } catch (e) { s.setStatus(`Could not read ${x.name}: ${e instanceof Error ? e.message : e}`); }
           }
         }}>Add curves from a file…</button>
@@ -242,13 +245,10 @@ function ZonesSection() {
     st.setZones([...st.zones, { id: uid("z"), name: `Zone ${st.zones.length + 1}`, top: Math.min(top, b), base: Math.max(top, b) }]);
   } } })) } });
   const load = async () => {
-    const [x] = await openFile(".csv,.txt,.tsv");
-    if (!x) return;
-    try {
-      const t = readTops(await x.text(), s.field!.bottom);
-      s.setZones([...s.zones, ...t.map((z) => ({ ...z, id: uid("z") }))]);
-      s.setStatus(`Added ${t.length} zones from ${x.name}`);
-    } catch (e) { s.setStatus(`Could not read ${x.name}: ${e instanceof Error ? e.message : e}`); }
+    const t = await loadTable("formation tops", (x) => readTops(x, s.field!.bottom), (x) => x.length);
+    if (!t) return;
+    s.setZones([...s.zones, ...t.value.map((z) => ({ ...z, id: uid("z") }))]);
+    s.setStatus(`Added ${t.value.length} zones from ${t.from}`);
   };
   return (
     <Section title="Zones" note={s.zones.length || "none"} open={s.zones.length > 0}>
@@ -276,19 +276,15 @@ function ZonesSection() {
 function CoreSurvey() {
   const s = useStore();
   const load = async (what: "core" | "survey") => {
-    const [x] = await openFile(".csv,.txt,.tsv");
-    if (!x) return;
-    try {
-      const t = await x.text();
-      if (what === "core") {
-        const c = readCore(t);
-        s.patch({ core: c, status: `Loaded ${c.length} core samples` });
-      } else {
-        const v = readSurvey(t);
-        s.setSurvey(v);
-        s.setStatus(`Loaded ${v.length} survey stations`);
-      }
-    } catch (e) { s.setStatus(`Could not read ${x.name}: ${e instanceof Error ? e.message : e}`); }
+    if (what === "core") {
+      const c = await loadTable("core data", readCore, (x) => x.length);
+      if (c) s.patch({ core: c.value, status: `Loaded ${c.value.length} core samples from ${c.from}` });
+    } else {
+      const v = await loadTable("well survey", readSurvey, (x) => x.length);
+      if (!v) return;
+      s.setSurvey(v.value);
+      s.setStatus(`Loaded ${v.value.length} survey stations from ${v.from}`);
+    }
   };
   const [sh, setSh] = useState(0);
   const dv = !s.survey && s.field ? deviationCurves(s.field.curves) : null;

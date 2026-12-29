@@ -1,4 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { create } from "zustand";
+import { readTables, TABLE_FILES, type Named } from "../model/files";
+import { useStore } from "../model/store";
 
 export function Num(p: { value: number | null | undefined; onChange: (v: number) => void; onStart?: () => void; step?: number; min?: number; max?: number; digits?: number; title?: string; disabled?: boolean; label?: string }) {
   const show = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "" : String(+v.toPrecision(p.digits ?? 5)));
@@ -103,3 +106,48 @@ export function openFile(accept: string, multiple = false): Promise<File[]> {
 export const f = (x: number | null | undefined, d = 2) => (x == null || !Number.isFinite(x) ? "–" : x.toFixed(d));
 export const sig = (x: number | null | undefined, d = 3) => (x == null || !Number.isFinite(x) ? "–" : Math.abs(x) >= 10 ** d ? x.toFixed(0) : String(+x.toPrecision(d)));
 export const toCsv = (rows: Array<Array<string | number | null>>) => rows.map((r) => r.map((c) => (typeof c === "string" && /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c ?? "")).join(",")).join("\n") + "\n";
+
+// ---- Choosing among the sheets or frames of one file ----
+interface Ask { title: string; options: Array<{ name: string; note: string }>; multiple: boolean; done: (i: number[]) => void }
+const useAsk = create<{ ask: Ask | null }>(() => ({ ask: null }));
+/** Lets the user choose when a file holds more than one usable part. Empty when cancelled. */
+export function choose<T extends { name: string; note: string }>(title: string, options: T[], multiple = false): Promise<T[]> {
+  if (options.length < 2) return Promise.resolve(options);
+  return new Promise((ok) => useAsk.setState({ ask: { title, options, multiple, done: (i) => { useAsk.setState({ ask: null }); ok(i.map((k) => options[k])); } } }));
+}
+export function Chooser() {
+  const ask = useAsk((s) => s.ask);
+  const [on, setOn] = useState<number[]>([]);
+  useEffect(() => setOn([]), [ask]);
+  if (!ask) return null;
+  return (
+    <div className="ask" role="dialog" aria-modal="true" aria-label={ask.title} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") ask.done([]); }}>
+      <div>
+        <h2>{ask.title}</h2>
+        <ul>
+          {ask.options.map((o, i) => (
+            <li key={i}>{ask.multiple
+              ? <Check label={<><b>{o.name}</b><span className="dim">{o.note}</span></>} checked={on.includes(i)} onChange={(v) => setOn(v ? [...on, i].sort((a, b) => a - b) : on.filter((x) => x !== i))} />
+              : <button autoFocus={i === 0} onClick={() => ask.done([i])}><b>{o.name}</b><span className="dim">{o.note}</span></button>}</li>
+          ))}
+        </ul>
+        <div className="row">
+          {ask.multiple && <><button className="primary" disabled={!on.length} onClick={() => ask.done(on)}>Open selected</button><button autoFocus onClick={() => ask.done(ask.options.map((_, i) => i))}>Open all</button></>}
+          <span className="grow" /><button onClick={() => ask.done([])}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+/** Asks for a table file, lets the user pick a sheet, and reports problems in the status line. */
+export async function loadTable<T>(what: string, read: (text: string) => T, count: (t: T) => number): Promise<{ value: T; from: string } | null> {
+  const [x] = await openFile(TABLE_FILES);
+  if (!x) return null;
+  try {
+    const [r] = await choose<Named<T>>(`Which sheet holds the ${what}?`, await readTables(x, read, count));
+    return r ? { value: r.value, from: r.name === x.name ? x.name : `${x.name}, sheet ${r.name}` } : null;
+  } catch (e) {
+    useStore.getState().setStatus(`Could not read ${x.name}: ${e instanceof Error ? e.message : e}`);
+    return null;
+  }
+}

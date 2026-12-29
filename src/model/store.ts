@@ -4,14 +4,14 @@ import type { LasFile, LasHeaderItem } from "../las/las";
 import { robustRange, styleFor, TRACK_TITLES, type Family } from "../las/catalog";
 import { buildModelFromLogs, DEFAULT_AUTO } from "./autoModel";
 import { bedMedians, edgesFromCurve } from "./squares";
-import { exampleModel, exampleWell, EXAMPLE_CLASSES } from "./example";
+import { exampleModel, exampleWell, EXAMPLE_CLASSES, EXAMPLE_FIELD } from "./example";
 import { DEFAULT_COMP, DEFAULT_ENV, type Composition, type Environment, type RockClass } from "../petro/compose";
 import { applyComposition, NUC_CURVES, type NucCurve } from "../physics/nuclear";
 import { DEFAULT_INTERPRET, DEFAULT_UNC, type InterpretParams } from "../petro/logcalc";
 import { tvdSurvey, type Station } from "../petro/curveops";
-import type { CoreSample, InputRole, InterpState, PressurePoint, Zone } from "./well";
+import type { CoreSample, InputRole, InterpState, PressurePoint, WellHead, Zone } from "./well";
 import type { ScriptResult } from "../script/run";
-import { attached } from "./attach";
+import { attached, headFrom } from "./attach";
 
 export interface SimResult {
   depths: Float64Array;
@@ -59,7 +59,7 @@ export interface TrackDef {
   width?: number;
 }
 
-export type ModuleId = "data" | "model" | "simulate" | "interpret" | "plots" | "invert" | "rocks" | "nmr" | "sonic" | "invasion" | "testing" | "wells" | "script" | "help";
+export type ModuleId = "data" | "model" | "simulate" | "interpret" | "plots" | "invert" | "rocks" | "nmr" | "sonic" | "invasion" | "pores" | "testing" | "wells" | "script" | "help";
 
 /** T2 distributions for the image track: rows of 48 bins. */
 export interface T2Data { depths: Float64Array; dist: Float32Array }
@@ -100,8 +100,9 @@ export interface WellData {
   survey: Survey | null;
   t2: T2Data | null;
   classNames: Array<{ name: string; color: string }>;
+  head: WellHead | null;
 }
-export const WELL_KEYS = ["name", "model", "field", "header", "display", "tracks", "auto", "view", "zones", "interp", "core", "pressures", "survey", "t2", "classNames"] as const;
+export const WELL_KEYS = ["name", "model", "field", "header", "display", "tracks", "auto", "view", "zones", "interp", "core", "pressures", "survey", "t2", "classNames", "head"] as const;
 
 export interface CurveInput { mnemonic: string; unit: string; description: string; values: Float64Array; depths?: Float64Array; family?: Family; style?: Partial<CurveDisplay> }
 
@@ -118,6 +119,7 @@ export interface State {
   survey: Survey | null;
   t2: T2Data | null;
   classNames: Array<{ name: string; color: string }>;
+  head: WellHead | null;
   module: ModuleId;
   nuc: NucCurve[];
   /** Depth intervals chosen on a crossplot or in a table, shaded on every track. */
@@ -239,7 +241,7 @@ export const freshInterp = (): InterpState => ({
 const noAuto = (): AutoSettings => ({ edgeCurve: null, rtCurve: null, rxoCurve: null, minThickness: DEFAULT_AUTO.minThickness, minContrast: DEFAULT_AUTO.minContrast });
 export const freshWell = (): WellData => ({
   name: "Model", model: exampleModel(), field: null, header: [], display: baseDisplay(DEFAULT_TOOLS), tracks: BASE_TRACKS, auto: noAuto(),
-  view: { top: 1000, bottom: 1115 }, zones: [], interp: freshInterp(), core: [], pressures: [], survey: null, t2: null, classNames: [],
+  view: { top: 1000, bottom: 1115 }, zones: [], interp: freshInterp(), core: [], pressures: [], survey: null, t2: null, classNames: [], head: null,
 });
 
 /** Standard input curve for each interpretation role, from curve families. */
@@ -593,24 +595,7 @@ export const useStore = create<State>((set, get) => ({
     set({ wells: wells.length ? wells : [next], activeWell: next.id, ...next.data, past: [], future: [], selectedBed: null, brush: [] });
   },
   loadExample: () => {
-    const e = exampleWell();
-    const las: LasFile = { version: [], well: [{ mnemonic: "WELL", unit: "", value: "Example 1 (synthetic)", description: "Well" }], params: [], other: "", curves: e.curves, nullValue: -999.25, wrap: false };
-    const w = wellFromLas("Example 1", las, get().tools)!;
-    w.name = "Example 1 (synthetic)";
-    w.core = e.core;
-    w.pressures = e.pressures;
-    w.survey = { stations: e.survey, path: tvdSurvey(e.survey) };
-    w.zones = [
-      { id: uid("z"), name: "Upper", top: 8626, base: 8744 },
-      { id: uid("z"), name: "Lower", top: 8794, base: 8930 },
-    ];
-    const lime = { id: uid("z"), name: "Limestone", top: 8764, base: 8776 };
-    w.model = { ...w.model, env: e.truth.env, classes: e.truth.classes, borehole: e.truth.borehole };
-    w.interp.base = { ...w.interp.base, rhow: 1.02, rhoh: 0.72, iterate: true, sw: { ...w.interp.base.sw, phish: 0.12, rw: 0.034, tempF: 185 } };
-    // The limestone has its own grain properties and no shale model.
-    w.zones.splice(1, 0, lime);
-    w.interp.byZone = { [lime.id]: { ...w.interp.base, matrix: "limestone", rhoma: 2.71, dtma: 47.5, model: "archie" } };
-    get().newWell(w);
+    get().newWell(exampleData(0, get().tools));
     get().buildModelFromField();
     set({ status: "Loaded the synthetic example: logs, core, pressures and a well survey" });
   },
@@ -723,10 +708,29 @@ export function wellFromLas(fileName: string, las: LasFile, tools: ToolSpec[]): 
   const name = v && v.value && !/^unknown$/i.test(v.value) ? v.value : fileName.replace(/\.[^.]+$/, "");
   const w = freshWell();
   return {
-    ...w, name, core: pts.core, pressures: pts.pressures, header: [...las.well, ...las.params], field: { name: fileName, curves, top, bottom }, display, tracks, auto,
+    ...w, name, head: headFrom([...las.well, ...las.params]), core: pts.core, pressures: pts.pressures, header: [...las.well, ...las.params], field: { name: fileName, curves, top, bottom }, display, tracks, auto,
     view: Number.isFinite(top) ? { top, bottom: Math.min(bottom, top + 300) } : w.view,
     interp: { ...w.interp, roles, base: guessParams(curves, roles) },
   };
+}
+
+/** One of the synthetic wells as a complete well record, ready to interpret. */
+export function exampleData(i: number, tools: ToolSpec[]): WellData {
+  const e = exampleWell(3 + i, EXAMPLE_FIELD[i]);
+  const name = `Example ${i + 1} (synthetic)`;
+  const las: LasFile = { version: [], well: [{ mnemonic: "WELL", unit: "", value: name, description: "Well" }], params: [], other: "", curves: e.curves, nullValue: -999.25, wrap: false };
+  const w = wellFromLas(name, las, tools)!;
+  w.core = e.core;
+  w.pressures = e.pressures;
+  w.survey = { stations: e.survey, path: tvdSurvey(e.survey) };
+  w.head = e.head;
+  w.zones = e.zones.map((z) => ({ ...z, id: uid("z") }));
+  const lime = w.zones[1];
+  w.model = { ...w.model, env: e.truth.env, classes: e.truth.classes, borehole: e.truth.borehole };
+  w.interp.base = { ...w.interp.base, rhow: 1.02, rhoh: 0.72, iterate: true, sw: { ...w.interp.base.sw, phish: 0.12, rw: 0.034, tempF: 185 } };
+  // The limestone has its own grain properties and no shale model.
+  w.interp.byZone = { [lime.id]: { ...w.interp.base, matrix: "limestone", rhoma: 2.71, dtma: 47.5, model: "archie" } };
+  return w;
 }
 
 /** Snap a positive value down/up to the 1-2-5 sequence. */

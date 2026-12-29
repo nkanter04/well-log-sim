@@ -8,7 +8,7 @@ import { bedProps } from "../../physics/nuclear";
 import { rwFromSalinity } from "../../petro/fluids";
 import { MINERALS, normalize, type Mix } from "../../petro/materials";
 import { SW_MODELS, type SwModel } from "../../petro/saturation";
-import { Check, f, Field, Grid, Hint, Num, NumField, openFile, Pick, PickField, Section, sig, Slider } from "../kit";
+import { Check, f, Field, Grid, Hint, Num, NumField, loadTable, Pick, PickField, Section, sig, Slider } from "../kit";
 import { Plot } from "../Plot";
 
 const env = (s: ReturnType<typeof useStore.getState>) => s.model.env ?? DEFAULT_ENV;
@@ -49,16 +49,14 @@ function BuildSection() {
   const s = useStore();
   const res = s.field!.curves.filter((c) => c.family.startsWith("res") || /OHM/i.test(c.unit)).map((c) => c.mnemonic);
   const fromFile = async () => {
-    const [x] = await openFile(".csv,.txt,.tsv");
-    if (!x) return;
-    try {
-      const d = readDepths(await x.text()).filter((z, i, a) => z > s.field!.top && z < s.field!.bottom && (i === 0 || z - a[i - 1] >= 0.25));
-      const cur = (m: string | null) => s.field!.curves.find((c) => c.mnemonic === m) ?? null;
-      if (!d.length) throw new Error("no depths inside the logged interval");
-      const m = bedMedians(d, cur(s.auto.rtCurve)!, cur(s.auto.rxoCurve), s.model.borehole);
-      s.setModel({ ...s.model, ...m });
-      s.setStatus(`Built ${m.beds.length} beds from the boundaries in ${x.name}`);
-    } catch (e) { s.setStatus(`Could not use ${x.name}: ${e instanceof Error ? e.message : e}`); }
+    const t = await loadTable("bed boundaries", readDepths, (x) => x.length);
+    if (!t) return;
+    const d = t.value.filter((z, i, a) => z > s.field!.top && z < s.field!.bottom && (i === 0 || z - a[i - 1] >= 0.25));
+    const cur = (m: string | null) => s.field!.curves.find((c) => c.mnemonic === m) ?? null;
+    if (!d.length) return s.setStatus(`${t.from} has no depths inside the logged interval`);
+    const m = bedMedians(d, cur(s.auto.rtCurve)!, cur(s.auto.rxoCurve), s.model.borehole);
+    s.setModel({ ...s.model, ...m });
+    s.setStatus(`Built ${m.beds.length} beds from the boundaries in ${t.from}`);
   };
   return (
     <Section title="Build beds from logs" open={!s.selectedBed}>

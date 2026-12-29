@@ -7,7 +7,7 @@ import { swFromJ, leverettJ, pcHeight } from "../petro/rocktype";
 import { simulateAll } from "../physics/live";
 import { applyComposition, layerAverage, simulateNuclear } from "../physics/nuclear";
 import { DEFAULT_TOOLS, newBedId, type Bed, type EarthModel } from "./types";
-import type { CoreSample, PressurePoint } from "./well";
+import type { CoreSample, PressurePoint, WellHead } from "./well";
 
 export const EXAMPLE_CLASSES: RockClass[] = [
   { id: "ss", name: "Sandstone", color: "#e3b341", model: "laminated", a: 1, m: 2, n: 2, rsh: 1.6, rshv: 4, rwb: 0.08, qvsh: 1.5 },
@@ -55,16 +55,32 @@ export interface ExampleWell {
   core: CoreSample[];
   pressures: PressurePoint[];
   survey: Station[];
+  head: WellHead;
+  zones: Array<{ name: string; top: number; base: number }>;
 }
+/** Place of a synthetic well: head, vertical depth of the sequence top, thickness factor and porosity change. */
+export interface ExampleSite { x: number; y: number; kb: number; topTvd: number; stretch: number; dphi: number }
+/** Six invented wells on one gentle dome with a single free-water level. The first is deviated. */
+export const EXAMPLE_FIELD: ExampleSite[] = ([[5200, 5600, 82, 0], [9300, 7900, 95, 1], [3600, 9100, 77, 2], [8700, 3300, 88, 3], [11800, 5200, 91, 4], [6900, 10900, 80, 5]] as const).map(([x, y, kb, i]) => {
+  // Crest near (6900, 6900) ft; the surface drops with distance, faster to the east.
+  const u = (x - 6900) / 1000, w = (y - 6900) / 1000;
+  return { x, y, kb, topTvd: i === 0 ? NaN : 8344 + kb + 2.6 * u * u + 1.7 * w * w + 0.5 * u * w, stretch: i === 0 ? 1 : 1 + 0.025 * u - 0.015 * w, dphi: i === 0 ? 0 : -0.003 * u + 0.002 * w };
+});
 
 /** Full synthetic data set: logs with noise, core, formation pressures and a survey. */
-export function exampleWell(seed = 3): ExampleWell {
+export function exampleWell(seed = 3, site: ExampleSite = EXAMPLE_FIELD[0]): ExampleWell {
   const r = rng(seed);
-  const survey: Station[] = [
+  const vertical = Number.isFinite(site.topTvd);
+  const survey: Station[] = vertical ? [{ md: 0, inc: 0, azi: 0 }, { md: 9500, inc: 0, azi: 0 }] : [
     { md: 0, inc: 0, azi: 0 }, { md: 5000, inc: 0, azi: 40 }, { md: 6500, inc: 18, azi: 42 }, { md: 8000, inc: 22, azi: 44 }, { md: 9000, inc: 22, azi: 44 },
   ];
   const sv = tvdSurvey(survey);
-  const top = 8600, base = 9000;
+  // One free-water level below sea level for the whole field.
+  const fwl = EXAMPLE_FWL - EXAMPLE_FIELD[0].kb + site.kb;
+  const top = vertical ? Math.round(site.topTvd * 2) / 2 : 8600, k = site.stretch;
+  /** Depth in this well of a depth in the first one. */
+  const at = (x: number) => top + (x - 8600) * k;
+  const base = Math.round(at(9000));
   const beds: Bed[] = [];
   const boundaries: number[] = [];
   const quality: number[] = [];
@@ -76,14 +92,15 @@ export function exampleWell(seed = 3): ExampleWell {
     [30, 1, 0.2, 0], [12, -1, 0.05, 0.05], [18, 1, 0.2, 0], [24, 0.09, 0.28, 1.2], [7, 0.5, 0.24, 0.3],
     [10, 0.07, 0.3, 1.5], [6, 0.07, 0.3, 1.5], [12, 0.07, 0.3, 1.5], [16, 0.35, 0.25, 0.4], [22, 1, 0.2, 0], [30, 0.12, 0.27, 0.9], [79, 1, 0.2, 0],
   ];
-  for (const [h, c, p, q] of cycle) {
+  for (const [h0, c, p0, q] of cycle) {
+    const h = h0 * k, p = c < 0.9 && c >= 0 ? p0 + site.dphi : p0;
     const mid = z + h / 2;
     const tvd = tvdAt(sv, mid);
     let sw = 1;
     if (c < 0.9) {
-      const k = kOf(p, Math.max(q, 0.05));
-      const hgt = EXAMPLE_FWL - tvd;
-      sw = hgt <= 0 ? 1 : swFromJ(leverettJ(pcHeight(hgt, 1.03 - ENV.hcRho), k, p, 26, 0.9), J);
+      const perm = kOf(p, Math.max(q, 0.05));
+      const hgt = fwl - tvd;
+      sw = hgt <= 0 ? 1 : swFromJ(leverettJ(pcHeight(hgt, 1.03 - ENV.hcRho), perm, p, 26, 0.9), J);
     }
     beds.push(c < 0 ? bed("ls", 14, { csh: 0, phis: p, sw, matrix: { calcite: 1 } }) : bed(c === 1 ? "sh" : "ss", c === 1 ? 0 : 18, { csh: c, phis: p, sw }));
     quality.push(q);
@@ -118,7 +135,7 @@ export function exampleWell(seed = 3): ExampleWell {
   ];
   curves.unshift({ mnemonic: "DEPT", unit: "F", description: "Measured depth", data: d });
   const core: CoreSample[] = [];
-  for (let x = 8630; x < 8740; x += 1.5) {
+  for (let x = at(8630); x < at(8740); x += 1.5) {
     let i = 0;
     while (i < boundaries.length && boundaries[i] < x) i++;
     const c = beds[i].comp!;
@@ -129,10 +146,12 @@ export function exampleWell(seed = 3): ExampleWell {
   // Pressures: hydrocarbon above free water, brine below.
   const wg = 0.433 * 1.03, hg = 0.433 * ENV.hcRho;
   const p0 = 3890;
-  const pressures: PressurePoint[] = [8632, 8641, 8656, 8690, 8706, 8722, 8800, 8806, 8814, 8830, 8861, 8895, 8905, 8915].map((md) => {
+  const pressures: PressurePoint[] = [8632, 8641, 8656, 8690, 8706, 8722, 8800, 8806, 8814, 8830, 8861, 8895, 8905, 8915].map((m) => {
+    const md = +at(m).toFixed(1);
     const t = tvdAt(sv, md);
-    return { depth: md, p: +(p0 + (t - EXAMPLE_FWL) * (t < EXAMPLE_FWL ? hg : wg) + 0.1 * r.normal()).toFixed(2), fluid: t < EXAMPLE_FWL ? "hc" : "water" };
+    return { depth: md, p: +(p0 + (t - fwl) * (t < fwl ? hg : wg) + 0.1 * r.normal()).toFixed(2), fluid: t < fwl ? "hc" : "water" };
   });
-  return { truth, curves, core, pressures, survey };
+  const zones = [["Upper", 8626, 8744], ["Limestone", 8764, 8776], ["Lower", 8794, 8930]].map(([name, a, b]) => ({ name: name as string, top: +at(a as number).toFixed(1), base: +at(b as number).toFixed(1) }));
+  return { truth, curves, core, pressures, survey, zones, head: { x: site.x, y: site.y, kb: site.kb } };
 }
 export { rockProps };

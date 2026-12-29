@@ -61,11 +61,29 @@ export function HelpPanel() {
           ["Buildup", "Horner for radial flow, spherical time for probes, with the logarithmic derivative."],
         ]} />
       </Section>
+      <Section title="Maps and volumes" open={false}>
+        <T rows={[
+          ["Surfaces", "Kriging through the wells. The depth map can follow a tilted plane between and beyond them. Properties stay within the range the wells show."],
+          ["Depths", "Below sea level, from each well's datum and path. Deviated wells are mapped where they meet the zone."],
+          ["In place", "Rock above the contact × pay fraction × porosity × (1 − Sw), divided by Bo or Bg. Pay values come from the part of each well above the contact."],
+          ["Limits", "No faults, and no layering inside a zone. The mapped uncertainty shows where wells are missing. It is not a calibrated error."],
+        ]} />
+      </Section>
+      <Section title="Pore scale" open={false}>
+        <T rows={[
+          ["Permeability", "Slow viscous flow through the pore voxels, by a lattice Boltzmann method."],
+          ["Formation factor", "Electric current through the connected brine. m = −ln F ÷ ln φ. Grains do not conduct, so clay is not covered."],
+          ["Drainage", "Largest spheres that fit and can be reached from one end. Water is never trapped."],
+          ["Saturation exponent", "From the brine left at each drainage step, plus a surface film. Voxels miss water held in fine corners, so n tends to read high, more so in coarse images."],
+        ]} />
+      </Section>
       <Section title="Files, units and formulas" open={false}>
         <T rows={[
-          ["Opens", "LAS 1.2 and 2.0, CSV and text tables, and project files (.wls)."],
+          ["Opens", "LAS 1.2 and 2.0, DLIS (RP 66 version 1), Excel .xlsx, CSV and text tables, and project files (.wls)."],
+          ["DLIS", "Every depth-indexed frame of ordinary curves. Images, waveforms and time-indexed frames are left out."],
+          ["Excel", "The table may sit under title lines, with units in the header or on their own row. If several sheets fit, you choose. Save old .xls files as .xlsx first."],
           ["Core and pressure", "Load tables, or let sparse LAS curves such as COREPOR, COREPERM, CORESW and FPRESS become points when the file opens."],
-          ["Tops and boundaries", "Text tables with one zone or one depth on each line."],
+          ["Tops and boundaries", "Tables with one zone or one depth on each line."],
           ["Saves", "LAS with results, CSV tables, plot images, and one project file with every well."],
           ["Depth", "Feet inside the app. Files in metres are converted when opened."],
           ["Neutron", "Limestone units. Set the curve's own units under Interpret."],

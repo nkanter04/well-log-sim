@@ -2,6 +2,7 @@
 // Heavy calculations, one job at a time. Cancelling ends the worker.
 import { couplings, propagation, rhRvUniform, skinCorrected, type Layers } from "../physics/em1d";
 import { laterolog2d } from "../physics/laterolog2d";
+import { analyzePores, type Image3 } from "../physics/pores";
 import { simulateWaveforms, stc } from "../physics/sonicWave";
 import { invertLayers, type LayerSetup } from "../inversion/layers";
 import { blankJoint, invertPoints, samplePoint, type JointLog, type JointSetup } from "../inversion/joint";
@@ -104,6 +105,10 @@ export const JOBS = {
   monteCarlo(a: { input: InterpretInput; params: InterpretParams; unc: Uncertainty; zone: { top: number; base: number }; cut: Cutoffs; runs: number; cosDev: number }, progress: Progress) {
     progress(0.05, `${a.runs} runs`);
     return monteCarlo(a.input, a.params, a.unc, a.zone, a.cut, a.runs, a.cosDev);
+  },
+  /** Flow, conduction and drainage in a small rock image. */
+  pores(a: { image: Image3; voxel: number; film: number }, progress: Progress) {
+    return analyzePores(a.image, a.voxel, progress, a.film);
   },
   sonic(a: { rock: Parameters<typeof simulateWaveforms>[0]; sMax: number }, progress: Progress) {
     progress(0.05, "Waveforms");

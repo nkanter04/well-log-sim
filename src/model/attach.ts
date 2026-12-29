@@ -1,7 +1,9 @@
 // Core plugs, formation pressures and well deviation that arrive as LAS curves.
 import type { Station } from "../petro/curveops";
 import type { FieldCurve } from "./store";
-import type { CoreSample, PressurePoint } from "./well";
+import type { CoreSample, PressurePoint, WellHead } from "./well";
+import type { LasHeaderItem } from "../las/las";
+import { utm } from "../petro/surface";
 
 const CORE = {
   phi: /^(CORE?_?(POR|PHI)|CPOR|CPHI|PHI_?CORE)$/, k: /^(CORE?_?(PERM|K|KH)|CPERM|CKH|K_?CORE)$/,
@@ -59,4 +61,27 @@ export function surveyFromCurves(dev: FieldCurve, azi?: FieldCurve, step = 30): 
     next = md + step;
   });
   return out;
+}
+
+const degrees = (v: string): number => {
+  const m = v.replace(/[°º'"′″]|deg|min|sec/gi, " ").match(/-?\d+(\.\d+)?/g)?.map(Number);
+  if (!m) return NaN;
+  const a = Math.abs(m[0]) + (m[1] ?? 0) / 60 + (m[2] ?? 0) / 3600;
+  return /[SW]\s*$|^\s*[SW]/i.test(v) || m[0] < 0 ? -a : a;
+};
+/** Well-head position from a file header: map coordinates, or latitude and longitude turned into UTM. */
+export function headFrom(items: LasHeaderItem[]): WellHead | null {
+  const get = (re: RegExp) => items.find((h) => re.test(h.mnemonic) && /\d/.test(h.value));
+  const ft = (h?: LasHeaderItem) => (h ? parseFloat(h.value.replace(/,/g, "")) * (/^m(et|$)/i.test(h.unit) || /\d\s*m\b/i.test(h.value) ? 3.28084 : 1) : NaN);
+  const e = ft(get(/^(E?KB|EREF|ELZ|EDF|KBE?|E_?KB)$/i) ?? get(/^(DF|RT|ELEV)$/i));
+  const kb = Number.isFinite(e) ? e : 0;
+  const x = ft(get(/^(X|XCOORD|X_?COORD|XWELL|EAST(ING)?|UTM_?[XE]|SURF_?X)$/i)), y = ft(get(/^(Y|YCOORD|Y_?COORD|YWELL|NORTH(ING)?|UTM_?[YN]|SURF_?Y)$/i));
+  if (x && y) return { x, y, kb };
+  const la = get(/^(LATI|LAT|SLAT|LATITUDE)$/i), lo = get(/^(LONG|LON|SLON|LONGITUDE)$/i);
+  const a = la ? degrees(la.value) : NaN, b = lo ? degrees(lo.value) : NaN;
+  if (Math.abs(a) <= 84 && Math.abs(b) <= 180 && (a || b)) {
+    const u = utm(a, b);
+    return { x: u.e * 3.28084, y: u.n * 3.28084, kb };
+  }
+  return Number.isFinite(e) ? { x: NaN, y: NaN, kb } : null;
 }

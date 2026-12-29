@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { useStore, type ModuleId } from "../model/store";
-import { exportLas, readCurves } from "../model/imports";
+import { exportLas } from "../model/imports";
+import { LOG_FILES, readLogs } from "../model/files";
 import { clearSaved, deserialize, restore, serialize } from "../model/project";
 import { useJob } from "../jobs/client";
-import { download, openFile } from "./kit";
+import { choose, Chooser, download, openFile } from "./kit";
 import { Tracks } from "./Tracks";
 import { FpsMeter } from "./FpsMeter";
 import { Readout } from "./Readout";
@@ -17,6 +18,7 @@ import { RocksPanel, RocksPlot } from "./panels/Rocks";
 import { NmrPanel, NmrPlot } from "./panels/Nmr";
 import { SonicPanel, SonicPlot } from "./panels/Sonic";
 import { InvasionPanel, InvasionPlot } from "./panels/Invasion";
+import { PoresPanel, PoresPlot } from "./panels/Pores";
 import { TestingPanel, TestingPlot } from "./panels/Testing";
 import { WellsPanel, WellsView } from "./panels/Wells";
 import { ScriptPanel, ScriptPlot } from "./panels/Script";
@@ -33,6 +35,7 @@ const MODULES: Array<{ id: ModuleId; name: string; panel: () => React.ReactNode;
   { id: "nmr", name: "NMR", panel: NmrPanel, plot: NmrPlot },
   { id: "sonic", name: "Sonic", panel: SonicPanel, plot: SonicPlot },
   { id: "invasion", name: "Invasion", panel: InvasionPanel, plot: InvasionPlot },
+  { id: "pores", name: "Pore scale", panel: PoresPanel, plot: PoresPlot },
   { id: "testing", name: "Pressure", panel: TestingPanel, plot: TestingPlot },
   { id: "wells", name: "Multi-well", panel: WellsPanel },
   { id: "script", name: "Script", panel: ScriptPanel, plot: ScriptPlot },
@@ -43,21 +46,31 @@ export async function openAny(files: File[]) {
   for (const f of files) {
     const st = useStore.getState();
     try {
-      const text = await f.text();
       if (/\.(wls|json)$/i.test(f.name)) {
-        restore(deserialize(text));
+        restore(deserialize(await f.text()));
         st.setStatus(`Opened project ${f.name}`);
         continue;
       }
-      st.loadField(f.name, readCurves(f.name, text));
-      const s = useStore.getState();
-      s.setStatus(`Loaded ${f.name}: ${s.field?.curves.length ?? 0} curves${s.status.startsWith("Built") ? `. ${s.status}` : ""}`);
+      const parts = await choose(`${f.name} holds several sets of logs`, await readLogs(f), true);
+      const done = new Set<number>();
+      for (const x of parts) {
+        // Frames recorded in the same run join the same well.
+        if (x.well !== undefined && done.has(x.well)) {
+          const added = useStore.getState().mergeLas(x.value, f.name);
+          useStore.getState().setStatus(`Added ${added.join(", ")} from ${x.name}`);
+          continue;
+        }
+        if (x.well !== undefined) done.add(x.well);
+        st.loadField(parts.length > 1 || x.name !== f.name ? `${f.name.replace(/\.[^.]+$/, "")} ${x.name}` : f.name, x.value);
+        const s = useStore.getState();
+        s.setStatus(`Loaded ${x.name}: ${s.field?.curves.length ?? 0} curves${s.status.startsWith("Built") ? `. ${s.status}` : ""}`);
+      }
     } catch (e) {
       st.setStatus(`Could not read ${f.name}: ${e instanceof Error ? e.message : e}`);
     }
   }
 }
-export const pickFiles = async () => openAny(await openFile(".las,.csv,.txt,.wls,.json", true));
+export const pickFiles = async () => openAny(await openFile(`${LOG_FILES},.wls,.json`, true));
 export const saveProject = () => {
   const s = useStore.getState();
   download(`${s.name.replace(/[^\w.-]+/g, "_") || "project"}.wls`, serialize(), "application/json");
@@ -140,7 +153,7 @@ export function App() {
         <select className="well" aria-label="Well" value={s.activeWell} onChange={(e) => s.switchWell(e.target.value)}>
           {wells.map((w) => <option key={w.id} value={w.id}>{w.data.name}</option>)}
         </select>
-        <button onClick={pickFiles} title="LAS, CSV or project file (Ctrl+O). You can also drop files on the window.">Open…</button>
+        <button onClick={pickFiles} title="LAS, DLIS, Excel, CSV or project file (Ctrl+O). You can also drop files on the window.">Open…</button>
         <button onClick={saveProject} title="Save every well and setting to one file (Ctrl+S)">Save project</button>
         <button onClick={guard(() => download(`${s.name.replace(/[^\w.-]+/g, "_")}.las`, exportLas(s)))}>Export LAS</button>
         <button onClick={() => window.confirm("Start a new project? Save first if you want to keep this one.") && void clearSaved()}>New</button>
@@ -172,8 +185,9 @@ export function App() {
             <section className="plots" style={{ flexBasis: `${plotW}%` }} key={`p-${s.activeWell}-${s.module}`}><PlotPane /></section>
           </>
         )}
-        {drop && <div className="drop">Drop LAS, CSV or project files here</div>}
+        {drop && <div className="drop">Drop LAS, DLIS, Excel, CSV or project files here</div>}
       </main>
+      <Chooser />
       <footer className="footer">
         <span className="status" role="status">{s.status}</span>
         {job.job && (

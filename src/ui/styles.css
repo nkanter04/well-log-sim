@@ -14,6 +14,7 @@
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
   --brush: rgba(242, 166, 0, 0.18);
   --zone: #6a4ce2;
+  --grain: #d9d3c4;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -33,6 +34,7 @@
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
     --brush: rgba(210, 142, 5, 0.22);
     --zone: #9887ef;
+    --grain: #6b675d;
     color-scheme: dark;
   }
 }
@@ -234,6 +236,7 @@ input[type="color"] { width: 22px; height: 18px; padding: 0; border: 1px solid v
 .row > input.num, .row > select { flex: 1 1 0; min-width: 0; }
 .row.bottom { align-self: end; margin: 0; }
 .row button { white-space: nowrap; }
+.row.wrap { flex-wrap: wrap; }
 .w4 { width: 38px; text-align: right; flex: none; }
 .mix .row { margin: 3px 0; }
 .mix .row input.num { flex: 0 0 64px; }
@@ -292,3 +295,19 @@ button.track-title:hover { color: var(--accent); }
 .overview:active { cursor: grabbing; }
 .overview canvas { position: absolute; inset: 0; }
 .overview i { position: absolute; left: 0; right: 0; border: 2px solid var(--accent); border-radius: 4px; background: var(--highlight); pointer-events: none; }
+.ask { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / 0.35); }
+.ask > div { width: min(480px, 92vw); max-height: 80vh; overflow: auto; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.ask h2 { margin: 0 0 12px; font-size: 15px; overflow-wrap: anywhere; }
+.ask ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+.ask li button { width: 100%; height: auto; padding: 8px 10px; display: grid; gap: 2px; text-align: left; }
+.ask li .dim { display: block; font-size: 12px; }
+.map-tip { position: absolute; pointer-events: none; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); font-size: 12px; white-space: nowrap; }
+.map-save { position: absolute; right: 12px; bottom: 12px; }
+.wells-view.turn { cursor: grab; touch-action: none; }
+.wells-view.turn:active { cursor: grabbing; }
+.cube { position: relative; flex: 1 1 auto; min-height: 300px; overflow: hidden; }
+.cube canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.keys { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; margin: 4px 0 8px; }
+.keys span { display: inline-flex; align-items: center; gap: 6px; }
+.keys i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.pad { padding: 0 14px 10px; }

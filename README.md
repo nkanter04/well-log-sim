@@ -1,6 +1,6 @@
 # Well Log Sim
 
-Well-log interpretation, simulation and inversion in the browser. Open a LAS file, interpret it, build an earth model, and watch simulated logs redraw while you edit the model.
+Well-log interpretation, simulation and inversion in the browser. Open a LAS, DLIS, Excel or CSV file, interpret it, build an earth model, and watch simulated logs redraw while you edit the model.
 
 **Try it:** https://nkanter04.github.io/well-log-sim/
 
@@ -22,7 +22,7 @@ npm run gen:weights  # regenerate the focusing filters after changing their desi
 
 | Module | What you can do |
 |---|---|
-| Data | Read LAS 1.2/2.0 and CSV, match curves to roles, depth shift, filter, splice, normalize, calculate curves from formulas, set zones or load tops. Core, pressure and deviation come from tables or from LAS curves |
+| Data | Read LAS 1.2/2.0, DLIS, Excel and CSV, match curves to roles, depth shift, filter, splice, normalize, calculate curves from formulas, set zones or load tops. Core, pressure and deviation come from tables or from LAS curves |
 | Model | Build beds from logs or from a list of boundaries. Drag boundaries. Give each bed rock, shale and fluid volumes |
 | Simulate | Live array induction, laterolog, density, neutron, photoelectric, gamma ray, sonic. Layered-earth induction and LWD, and 2D laterolog on request |
 | Interpret | Shale volume, porosity, saturation (Archie, laminated, Simandoux, Indonesia, Waxman-Smits, dual water, Juhasz), permeability, net pay, Monte Carlo uncertainty. Parameters can differ by zone |
@@ -31,28 +31,33 @@ npm run gen:weights  # regenerate the focusing filters after changing their desi
 | Rock types | Winland, flow zone indicator and reservoir quality index classes, random-forest prediction, saturation-height, Lorenz plot |
 | NMR, Sonic, Invasion | T2 distributions and echo trains, borehole waveforms and coherence, elastic moduli, fluid substitution, two-phase radial invasion |
 | Pressure | Fluid gradients, free-water level, drawdown and buildup |
-| Multi-well, Script | Correlation panel and pay table across wells, small JavaScript programs on the curves |
+| Pore scale | Generated or micro-CT rock cubes: permeability, formation factor, drainage capillary pressure, resistivity index |
+| Multi-well | Correlation panel, pay table, kriged zone maps, oil or gas in place above a contact, 3D view |
+| Script | Small JavaScript programs on the curves |
 
 Methods, limits and references are listed in the app under **Methods**.
 
 ## Accuracy
 
 - `npm test` compares the solvers with closed-form or independent answers, and recovers the example well's known porosity, shale and saturation.
+- The layered-earth induction agrees with [empymod](https://github.com/emsig/empymod), an independent open-source solver, in dipping anisotropic layers from 20 kHz to 2 MHz.
+- DLIS and Excel readers are tested on files written by other libraries.
+- Pore-scale permeability matches the exact slit and duct solutions and published sphere-array drag.
 - The live induction is an approximation meant for editing. Its 90-in curve overshoots by about 20 % next to beds about 40 ft thick. Use the layered-earth solution for final comparisons.
 - The simulated tools are generic, because the exact designs are private. Expect the right shape and trend, not a contractor's numbers.
 - Nuclear logs come from volumetric mixing and vertical response functions, not particle transport.
 
-## Not included yet
+## Limits
 
-DLIS and Excel import, 3D models across wells, and pore-scale simulation.
+No LAS 3 or old .xls files. DLIS images and waveforms are skipped. Field maps have no faults. The nuclear tools are fast response functions rather than particle transport.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/las/` | LAS and table reading, curve recognition |
+| `src/las/` | LAS, DLIS, Excel and table reading, curve recognition |
 | `src/model/` | Store, wells, project files, example well, link from curves to calculations |
-| `src/petro/` | Log calculations, fluids, minerals, elastic, rock typing, pressure tests, formulas |
+| `src/petro/` | Log calculations, fluids, minerals, elastic, rock typing, surfaces and volumes, pressure tests, formulas |
 | `src/physics/` | Tool simulators. `worker.ts` runs the live ones |
 | `src/inversion/` | Least squares, sampling, joint and bed-by-bed inversion |
 | `src/jobs/` | Worker for long calculations |

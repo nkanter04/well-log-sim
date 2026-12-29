@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { couplings, j0, j1x, propagation, rhRvUniform, skinCorrected, uniformAxial, type Layers } from "./em1d";
 import { simulateInduction } from "./live";
+import ref from "./em1d.reference.json";
 
 const uni = (sh: number, sv = sh): Layers => ({ z: [], sh: [sh], sv: [sv] });
 const IN = 0.0254;
@@ -68,5 +69,15 @@ describe("exact 1D EM", () => {
   it("Rv comes back from the coplanar coils", () => {
     const h = couplings(uni(0.5, 0.1), [0], 1, 2e4, 0, true)[0];
     expect(rhRvUniform(skinCorrected(h.axial, 1, 2e4), h.cross, 1, 2e4)).toBeCloseTo(10, 0);
+  });
+  it("matches an independent open-source solver in dipping anisotropic layers", () => {
+    // Values from empymod: five layers, 20 kHz to 2 MHz, up to 75 degrees.
+    for (const c of ref.cases) couplings(ref.layers, c.z, c.spacing, c.freq, (c.dip * Math.PI) / 180, true).forEach((h, i) => {
+      // The imaginary part carries the formation signal.
+      for (const [a, b] of [[h.axial, c.axial[i]], [h.cross, c.cross[i]]] as const) {
+        expect(Math.abs(a.re - b[0])).toBeLessThan(5e-4);
+        expect(Math.abs(a.im - b[1])).toBeLessThan(2e-4);
+      }
+    });
   });
 });
