@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { readTables, TABLE_FILES, type Named } from "../model/files";
 import { useStore } from "../model/store";
+export { download } from "../model/download";
 
 export function Num(p: { value: number | null | undefined; onChange: (v: number) => void; onStart?: () => void; step?: number; min?: number; max?: number; digits?: number; title?: string; disabled?: boolean; label?: string }) {
   const show = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "" : String(+v.toPrecision(p.digits ?? 5)));
@@ -69,11 +70,17 @@ export function Slider(p: { label: ReactNode; value: number; min: number; max: n
     </div>
   );
 }
-/** Collapsible section; closed content is not mounted. */
+const openState = new Map<string, boolean>();
+/** Collapsible section; closed content is not mounted. Stays as the user left it when they come back. */
 export function Section(p: { title: ReactNode; note?: ReactNode; open?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(p.open ?? true);
+  const key = typeof p.title === "string" ? p.title : "";
+  const [open, setOpen] = useState(openState.get(key) ?? p.open ?? true);
   return (
-    <details className="sec" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+    <details className="sec" open={open} onToggle={(e) => {
+      const v = (e.currentTarget as HTMLDetailsElement).open;
+      if (v !== open && key) openState.set(key, v);
+      setOpen(v);
+    }}>
       <summary>{p.title}{p.note !== undefined && <span className="dim">{p.note}</span>}</summary>
       {open && <div className="sec-body">{p.children}</div>}
     </details>
@@ -85,13 +92,6 @@ export function Tabs<T extends string>(p: { value: T; options: Array<[T, string]
       {p.options.map(([id, n]) => <button key={id} role="tab" aria-selected={id === p.value} className={id === p.value ? "on" : ""} onClick={() => p.onChange(id)}>{n}</button>)}
     </div>
   );
-}
-export function download(name: string, data: string | Blob, type = "text/plain") {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(typeof data === "string" ? new Blob([data], { type }) : data);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 export function openFile(accept: string, multiple = false): Promise<File[]> {
   return new Promise((ok) => {

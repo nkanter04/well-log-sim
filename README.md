@@ -4,7 +4,7 @@ Well-log interpretation, simulation and inversion in the browser. Open a LAS, DL
 
 **Try it:** https://nkanter04.github.io/well-log-sim/
 
-Files stay in your browser. Nothing is uploaded. If you have no logs at hand, **Data > Load the synthetic example well** opens a calculated well with logs, core, formation pressures and a survey.
+Files stay in your browser. Nothing is uploaded. Your last ten projects are kept in the browser, and any change can be undone. If you have no logs at hand, **Data > Load the synthetic example well** opens a calculated well with logs, core, formation pressures and a survey.
 
 This is an independent project, written from scratch as an interactive alternative for students who use UT Austin's UTAPWeLS. It isn't affiliated with or endorsed by UT Austin, and it contains no UTAPWeLS code, artwork, text or data.
 
@@ -22,7 +22,7 @@ npm run gen:weights  # regenerate the focusing filters after changing their desi
 
 | Module | What you can do |
 |---|---|
-| Data | Read LAS 1.2/2.0, DLIS, Excel and CSV, match curves to roles, depth shift, filter, splice, normalize, calculate curves from formulas, set zones or load tops. Core, pressure and deviation come from tables or from LAS curves |
+| Data | Read LAS 1.2/2.0, DLIS, Excel and CSV, match curves to roles by name and unit, remember names you match by hand, depth shift, filter, splice, normalize, calculate curves from formulas, set zones or load tops. Core, pressure and deviation come from tables or from LAS curves |
 | Model | Build beds from logs or from a list of boundaries. Drag boundaries. Give each bed rock, shale and fluid volumes |
 | Simulate | Live array induction, laterolog, density, neutron, photoelectric, gamma ray, sonic. Layered-earth induction and LWD, and 2D laterolog on request |
 | Interpret | Shale volume, porosity, saturation (Archie, laminated, Simandoux, Indonesia, Waxman-Smits, dual water, Juhasz), permeability, net pay, Monte Carlo uncertainty. Parameters can differ by zone |

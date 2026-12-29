@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useStore } from "../../model/store";
+import { useStore, useWork } from "../../model/store";
 import { inputs } from "../../model/interp";
 import { onGrid } from "../../model/interp";
 import { bedIndexAt } from "../../physics/live";
@@ -38,7 +38,7 @@ function rocks(s: State, q: NS): { depth: Float64Array; at: (i: number) => NmrRo
 }
 
 export function NmrPanel() {
-  const s = useStore();
+  const s = useWork();
   const q = useNmr();
   const r = rocks(s, q);
   const run = () => {
@@ -98,7 +98,8 @@ export function NmrPanel() {
 }
 
 export function NmrPlot() {
-  const s = useStore();
+  const s = useWork();
+  useStore((q) => q.view);
   const q = useNmr();
   const hover = useHover((x) => x.depth);
   const r = rocks(s, q);

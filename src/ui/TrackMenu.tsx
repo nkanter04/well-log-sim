@@ -1,11 +1,11 @@
 import { useEffect } from "react";
-import { useStore } from "../model/store";
+import { useWork } from "../model/store";
 import { Num, Pick } from "./kit";
 import { curveRows } from "./curveRows";
 
 /** Settings for one track: name, width, order, curves with their scales, and shading. */
 export function TrackMenu({ id, onClose }: { id: string; onClose: () => void }) {
-  const s = useStore();
+  const s = useWork();
   const t = s.tracks.find((x) => x.id === id);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();

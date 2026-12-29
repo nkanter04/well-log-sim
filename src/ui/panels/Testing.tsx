@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useStore, type State } from "../../model/store";
+import { useWork, type State } from "../../model/store";
 import { readPressures } from "../../model/imports";
 import { tvdOf } from "../../model/interp";
 import { contact, derivative, gradientDensity, horner, lineFit, pressure, sphericalBuildup, type LineFit, type TestRock } from "../../petro/welltest";
@@ -22,7 +22,7 @@ function fits(s: State) {
 }
 
 export function TestingPanel() {
-  const s = useStore();
+  const s = useWork();
   const q = useTest();
   return (
     <>
@@ -100,7 +100,7 @@ function Transient() {
   );
 }
 export function TestingPlot() {
-  const s = useStore();
+  const s = useWork();
   const q = useTest();
   if (q.tab === "grad") {
     if (!s.pressures.length) return <div className="empty">Load or type formation pressures to find fluid densities and the free-water level.</div>;

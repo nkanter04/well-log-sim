@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { bedMedians } from "../../model/squares";
 import { readDepths } from "../../model/imports";
-import { useStore, uid } from "../../model/store";
+import { useStore, useWork, uid } from "../../model/store";
 import { bedSpan, type Bed } from "../../model/types";
 import { DEFAULT_CLASSES, DEFAULT_COMP, DEFAULT_ENV, maxCsh, thomasStieber, volumes, type RockClass, type ShaleStructure } from "../../petro/compose";
 import { bedProps } from "../../physics/nuclear";
@@ -15,7 +15,7 @@ const env = (s: ReturnType<typeof useStore.getState>) => s.model.env ?? DEFAULT_
 const classes = (s: ReturnType<typeof useStore.getState>) => s.model.classes ?? DEFAULT_CLASSES;
 
 export function ModelPanel() {
-  const s = useStore();
+  const s = useWork();
   const m = s.model;
   const sel = s.selectedBed != null && s.selectedBed < m.beds.length ? s.selectedBed : null;
   const e = env(s);
@@ -46,7 +46,7 @@ export function ModelPanel() {
 }
 
 function BuildSection() {
-  const s = useStore();
+  const s = useWork();
   const res = s.field!.curves.filter((c) => c.family.startsWith("res") || /OHM/i.test(c.unit)).map((c) => c.mnemonic);
   const fromFile = async () => {
     const t = await loadTable("bed boundaries", readDepths, (x) => x.length);
@@ -78,7 +78,7 @@ function BuildSection() {
 }
 
 function BedSection({ i }: { i: number }) {
-  const s = useStore();
+  const s = useWork();
   const b = s.model.beds[i];
   const [a, z] = bedSpan(s.model, i);
   const c = b.comp;
@@ -152,7 +152,7 @@ function MixEdit({ title, mix, onChange }: { title: string; mix: Mix; onChange: 
 }
 
 function BedTable() {
-  const s = useStore();
+  const s = useWork();
   return (
     <div className="scroll">
       <table className="tbl"><thead><tr><th>#</th><th style={{ width: "34%" }}>Top (ft)</th><th>Rt</th><th>Rxo</th><th>ri (in)</th></tr></thead>
@@ -181,7 +181,7 @@ const BedRow = memo(function BedRow({ i, bed: b, top, on }: { i: number; bed: Be
 });
 
 function ClassSection() {
-  const s = useStore();
+  const s = useWork();
   const cs = classes(s);
   const set = (i: number, p: Partial<RockClass>) => s.setClasses(cs.map((c, j) => (j === i ? { ...c, ...p } : c)));
   return (
@@ -214,7 +214,7 @@ function ClassSection() {
 
 /** Beds on a Thomas-Stieber plot: total porosity against shale volume. */
 export function ModelPlot() {
-  const s = useStore();
+  const s = useWork();
   const b = s.model.beds.map((x, i) => ({ x, i })).filter((q) => q.x.comp);
   if (!b.length) return <div className="empty">Give beds a rock and fluid makeup to see them on the shale-distribution plot.</div>;
   const ref = (s.selectedBed != null && s.model.beds[s.selectedBed]?.comp) || b.find((q) => q.x.comp!.csh < 0.6)?.x.comp || DEFAULT_COMP;

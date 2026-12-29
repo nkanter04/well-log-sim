@@ -1,8 +1,9 @@
 // Glue between loaded curves and the log calculations.
 import { interpret, paySummary, type InterpretInput, type InterpretOutput, type InterpretParams } from "../petro/logcalc";
+import { robustRange } from "../las/catalog";
 import { resample, tvdAt } from "../petro/curveops";
 import type { FieldCurve, State, Survey, TrackDef } from "./store";
-import { useStore } from "./store";
+import { isQuiet, quietly, useStore } from "./store";
 import type { InputRole, Zone } from "./well";
 
 type A = Float64Array;
@@ -19,7 +20,7 @@ export function toStandard(role: InputRole, unit: string, v: A): A {
     }
     return pct || (n > 0 && big > 0.5 * n) ? v.map((x) => x / 100) : v;
   }
-  if (role === "rhob") return /K(G)?\/M3/.test(u) ? v.map((x) => x / 1000) : v;
+  if (role === "rhob") return /K(G)?\/M3/.test(u) || (robustRange(v, 0.5, 0.5)?.[0] ?? 0) > 100 ? v.map((x) => x / 1000) : v;
   if (role === "dt" || role === "dts") return /US\/M/.test(u) ? v.map((x) => x / 3.28084) : v;
   if (role === "cali") return u === "MM" ? v.map((x) => x / 25.4) : u === "CM" ? v.map((x) => x / 2.54) : v;
   return v;
@@ -91,7 +92,12 @@ export function applyInterp(): boolean {
   const c = (mnemonic: string, unit: string, description: string, values: A, track: string | null, color: string, min: number, max: number, log = false) => ({
     mnemonic, unit, description, values, depths: o.depth, family: "other" as const, style: { track, color, min, max, log, width: 1.5 },
   });
-  if (first) for (const t of [VOL_TRACK, PHI_TRACK, SW_TRACK, PERM_TRACK]) s.ensureTrack(t);
+  if (first) {
+    // Right after the gamma ray, so that results are on screen without scrolling.
+    const i = s.tracks.findIndex((t) => t.id === "corr");
+    const next = s.tracks[i + 1]?.id;
+    for (const t of [VOL_TRACK, PHI_TRACK, SW_TRACK, PERM_TRACK]) s.ensureTrack(t, next);
+  }
   s.addCurves("Interpretation", [
     c("CSH", "V/V", "Shale volume", o.csh, null, "#6b7a3a", 0, 1),
     c("PHIE", "V/V", "Porosity of the shale-free rock, bulk volume", o.phie, "phi", "#0e7490", 0.4, 0),
@@ -104,6 +110,63 @@ export function applyInterp(): boolean {
     c("HPV", "V/V", "Hydrocarbon pore volume", o.hpv, null, "#15803d", 0, 0.4),
   ]);
   return true;
+}
+
+export interface InputGap { role: InputRole; text: string; /** No curve is assigned at all. */ missing: boolean }
+/** Inputs that the chosen methods need and do not have, in words. */
+export function inputGaps(s: Pick<State, "field" | "interp">, p: InterpretParams): InputGap[] {
+  const r = s.interp.roles, need: Array<[InputRole, string]> = [];
+  if (p.shaleFrom === "gr" || (p.shaleFrom === "min" && !r.nphi)) need.push(["gr", "gamma ray"]);
+  if (p.shaleFrom === "nd") need.push(["rhob", "density"], ["nphi", "neutron"]);
+  if (p.shaleFrom === "rhrv") need.push(["rv", "vertical resistivity"]);
+  if (p.shaleFrom === "input") need.push(["csh", "shale volume"]);
+  if (p.porosity === "density" || (p.porosity === "nd" && !r.nphi)) need.push(["rhob", "density"]);
+  if (p.porosity === "neutron") need.push(["nphi", "neutron"]);
+  if (p.porosity === "sonic") need.push(["dt", "compressional sonic"]);
+  need.push(["rt", "deep resistivity"]);
+  const out: InputGap[] = [], grid = gridOf(s);
+  for (const [role, name] of need) {
+    if (out.some((g) => g.role === role)) continue;
+    const c = s.field?.curves.find((x) => x.mnemonic === r[role]);
+    if (!c) { out.push({ role, missing: true, text: `No ${name} curve is chosen.` }); continue; }
+    if (!grid) continue;
+    let n = 0, top = NaN, base = NaN;
+    const v = onGrid(c, grid);
+    v.forEach((x, i) => { if (Number.isFinite(x)) { n++; if (!(grid[i] >= top)) top = grid[i]; base = grid[i]; } });
+    const share = n / grid.length;
+    if (share < 0.8) out.push({ role, missing: false, text: n ? `${c.mnemonic} (${name}) has readings for ${(100 * share).toFixed(0)} % of the log, between ${top.toFixed(0)} and ${base.toFixed(0)} ft. Results stop where it does.` : `${c.mnemonic} (${name}) has no readings.` });
+  }
+  return out;
+}
+
+/** Shares of samples with a porosity but no saturation, split by reason. */
+export function saturationGaps(s: Pick<State, "field" | "interp">): { noRt: number; noAnswer: number } {
+  const get = (m: string) => s.field?.curves.find((c) => c.mnemonic === m);
+  const ph = get("PHIE"), sw = get("SW"), rt = get(s.interp.roles.rt ?? "");
+  if (!ph || !sw) return { noRt: 0, noAnswer: 0 };
+  const r = rt && onGrid(rt, ph.depths);
+  let n = 0, a = 0, b = 0;
+  ph.values.forEach((v, i) => {
+    if (!Number.isFinite(v)) return;
+    n++;
+    if (!Number.isFinite(sw.values[i])) r && r[i] > 0 ? b++ : a++;
+  });
+  return { noRt: n ? a / n : 0, noAnswer: n ? b / n : 0 };
+}
+
+/** Runs the interpretation and says how much of the log got an answer. */
+export function interpretNow(): boolean {
+  const st = useStore.getState();
+  if (!applyInterp()) {
+    st.setStatus("No usable curves to interpret. Choose the input curves first.", "problem");
+    return false;
+  }
+  const c = (m: string) => useStore.getState().field!.curves.find((x) => x.mnemonic === m)!.values;
+  const share = (v: A) => (100 * v.reduce((n, x) => n + (Number.isFinite(x) ? 1 : 0), 0)) / (v.length || 1);
+  const phi = share(c("PHIE")), sw = share(c("SW"));
+  if (phi === 0) st.setStatus("No porosity could be calculated. See the notes under Parameters for the missing inputs.", "problem");
+  else st.setStatus(`Interpreted: porosity for ${phi.toFixed(0)} % and saturation for ${sw.toFixed(0)} % of the log`, sw === 0 ? "problem" : undefined);
+  return phi > 0;
 }
 
 export const tvdOf = (sv: Survey | null, md: number) => (sv ? tvdAt(sv.path, md) : md);
@@ -120,14 +183,14 @@ export function payTable(s: State) {
 
 /** Recalculate when inputs or parameters change, once results exist and live mode is on. */
 export function startLiveInterp() {
-  let timer = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   useStore.subscribe((s, p) => {
-    if (!s.interp.live || !s.field) return;
+    if (!s.interp.live || !s.field || isQuiet()) return;
     const inputsChanged = s.interp.base !== p.interp.base || s.interp.byZone !== p.interp.byZone || s.interp.roles !== p.interp.roles || s.zones !== p.zones;
     if (!inputsChanged || s.activeWell !== p.activeWell || !s.field.curves.some((c) => c.mnemonic === "PHIE")) return;
     clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      if (useStore.getState().activeWell === s.activeWell) applyInterp();
+    timer = setTimeout(() => {
+      if (useStore.getState().activeWell === s.activeWell) quietly(applyInterp);
     }, 60);
   });
 }
@@ -137,5 +200,5 @@ export function openExample() {
   useStore.getState().loadExample();
   applyInterp();
   useStore.getState().composeFromLogs();
-  useStore.setState({ past: [], future: [], status: "Loaded and interpreted the synthetic example: logs, core, pressures and a well survey" });
+  useStore.setState({ status: "Loaded and interpreted the synthetic example: logs, core, pressures and a well survey" });
 }

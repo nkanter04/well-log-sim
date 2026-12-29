@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
 import { create } from "zustand";
-import { useStore, uid, type CurveInput, type FieldCurve } from "../../model/store";
+import { useStore, useWork, uid, type CurveInput, type FieldCurve } from "../../model/store";
 import { classify, robustRange } from "../../las/catalog";
 import { ROLES, type InputRole, type Zone } from "../../model/well";
 import { exportLas, readCore, readSurvey, readTops } from "../../model/imports";
 import { LOG_FILES, readLogs } from "../../model/files";
 import { bestShift, clipRange, despike, gaussianFilter, meanFilter, medianFilter, medianStep, resample, shiftDepths, type Tie } from "../../petro/curveops";
 import { evaluate, FUNCTION_NAMES } from "../../petro/expr";
-import { curveLookup, gridOf, onGrid, openExample } from "../../model/interp";
+import { ROLE_FAMILY } from "../../las/alias";
+import { forgetSaved, openSaved, useSaved, when } from "../../model/project";
+import { curveLookup, gridOf, interpretNow, onGrid, openExample } from "../../model/interp";
 import { deviationCurves, surveyFromCurves } from "../../model/attach";
 import { pickFiles, openAny } from "../App";
 import { Check, choose, download, f, Field, Grid, Hint, loadTable, Num, NumField, openFile, Pick, PickField, Section, sig, Tabs } from "../kit";
@@ -17,7 +19,7 @@ void openAny;
 const useData = create<{ sel: string[]; ref: string; ties: Tie[]; set: (p: Partial<{ sel: string[]; ref: string; ties: Tie[] }>) => void }>((set) => ({ sel: [], ref: "", ties: [], set }));
 
 export function DataPanel() {
-  const s = useStore();
+  const s = useWork();
   if (!s.field)
     return (
       <>
@@ -25,12 +27,14 @@ export function DataPanel() {
           <Hint>Open a LAS 2.0, DLIS or Excel file, or a CSV table with a depth column. Curves are recognized by name and unit, and placed on standard tracks. Files stay in your browser and are not uploaded.</Hint>
           <button className="primary full" onClick={pickFiles}>Open log file…</button>
           <button className="full" onClick={openExample}>Load the synthetic example well</button>
+          <Recent />
           <Hint>The example has calculated logs with noise, core plugs, formation pressures and a well survey, so every module can be tried without your own data.</Hint>
         </Section>
       </>
     );
   return (
     <>
+      <MainCurves />
       <WellSection />
       <CurvesSection />
       <EditSection />
@@ -41,8 +45,59 @@ export function DataPanel() {
   );
 }
 
+/** Earlier work kept in this browser. */
+function Recent() {
+  const { list, id } = useSaved();
+  const old = list.filter((x) => x.id !== id);
+  if (!old.length) return null;
+  return (
+    <>
+      <h4>Recent work in this browser</h4>
+      {old.map((x) => (
+        <div className="row" key={x.id}>
+          <button className="link recent" onClick={() => void openSaved(x.id)}>{x.name}</button>
+          <span className="dim nowrap">{when(x.when)}</span>
+          <button className="link danger" aria-label={`Forget ${x.name}`} title="Remove from this browser" onClick={() => window.confirm(`Remove ${x.name} from this browser? Project files you saved are not affected.`) && void forgetSaved(x.id)}>×</button>
+        </div>
+      ))}
+    </>
+  );
+}
+
+const MAIN: InputRole[] = ["gr", "rhob", "nphi", "rt", "rxo", "dt"];
+/** The match between curves and calculations, to check first after opening a file. */
+function MainCurves() {
+  const s = useWork();
+  const r = s.interp.roles;
+  const share = useMemo(() => new Map(s.field!.curves.map((c) => [c.mnemonic, c.values.reduce((n, v) => n + (Number.isFinite(v) ? 1 : 0), 0) / (c.values.length || 1)])), [s.field]);
+  const input = s.field!.curves.filter((c) => (c.set ?? "Input") !== "Interpretation");
+  const need = (id: InputRole) => (id === "rhob" || id === "nphi" ? !r.rhob && !r.nphi && !r.dt : id === "dt" || id === "rxo" ? false : !r[id]);
+  const lacking = MAIN.filter(need).length;
+  const row = (id: InputRole) => {
+    const m = r[id], x = m ? share.get(m) : undefined, fam = ROLE_FAMILY[id];
+    // Curves of the right kind come first in the list.
+    const opts = [...input].sort((a, b) => +(b.family === fam) - +(a.family === fam));
+    return (
+      <tr key={id}>
+        <td>{ROLES.find((q) => q.id === id)!.name}</td>
+        <td><Pick label={ROLES.find((q) => q.id === id)!.name} value={m} empty="none" options={opts.map((c) => ({ id: c.mnemonic, name: `${c.mnemonic}${c.unit ? ` (${c.unit.toLowerCase()})` : ""}` }))} onChange={(v) => s.setRole(id, v)} /></td>
+        <td className={need(id) || (x !== undefined && x < 0.5) ? "err nowrap" : "dim nowrap"} title="Share of the log with readings">{x === undefined ? (need(id) ? "not found" : "") : `${(100 * x).toFixed(0)} %`}</td>
+      </tr>
+    );
+  };
+  const ran = s.field!.curves.some((c) => c.mnemonic === "PHIE");
+  return (
+    <Section title="Curves used" note={lacking ? `${lacking} to choose` : "all found"}>
+      <table className="tbl roles"><tbody>{MAIN.map(row)}</tbody></table>
+      <details className="sub"><summary>Other inputs</summary><table className="tbl roles"><tbody>{ROLES.filter((q) => !MAIN.includes(q.id)).map((q) => row(q.id))}</tbody></table></details>
+      {lacking > 0 && <Hint>Choose the missing curves. Their names are remembered in this browser for your next file.</Hint>}
+      <button className="primary full" disabled={!(r.rhob || r.nphi || r.dt)} onClick={() => { if (ran || interpretNow()) s.setModule("interpret"); }}>{ran ? "Go to the interpretation" : "Interpret"}</button>
+    </Section>
+  );
+}
+
 function WellSection() {
-  const s = useStore();
+  const s = useWork();
   const u = s.header.filter((h) => h.value);
   return (
     <Section title="Well" note={`${f(s.field!.top, 1)} to ${f(s.field!.bottom, 1)} ft`} open={false}>
@@ -53,7 +108,7 @@ function WellSection() {
             try {
               for (const p of await choose(`${x.name} holds several sets of logs`, await readLogs(x), true)) {
                 const added = useStore.getState().mergeLas(p.value, x.name);
-                s.setStatus(`Added ${added.join(", ")} from ${x.name}`);
+                s.setStatus(added.length ? `Added ${added.join(", ")} from ${x.name}` : `Nothing to add from ${x.name}`);
               }
             } catch (e) { s.setStatus(`Could not read ${x.name}: ${e instanceof Error ? e.message : e}`); }
           }
@@ -66,7 +121,7 @@ function WellSection() {
 }
 
 function CurvesSection() {
-  const s = useStore();
+  const s = useWork();
   const { sel, set } = useData();
   const sets = [...new Set(s.field!.curves.map((c) => c.set ?? "Input"))];
   const roleOf = (m: string) => ROLES.filter((r) => s.interp.roles[r.id] === m).map((r) => r.name).join(", ");
@@ -105,10 +160,6 @@ function CurvesSection() {
           <button className="link danger" onClick={() => window.confirm(`Delete ${sel.join(", ")}?`) && (s.removeCurves(sel), set({ sel: [] }))}>Delete</button>
         </div>
       )}
-      <details className="sub"><summary>Which curve is used for what</summary>
-        <Grid>{ROLES.map((r) => <PickField key={r.id} label={r.name} value={s.interp.roles[r.id]} empty="none" options={s.field!.curves.map((c) => c.mnemonic)}
-          onChange={(v) => s.setInterp({ roles: { ...s.interp.roles, [r.id]: v || undefined } as Partial<Record<InputRole, string>> })} />)}</Grid>
-      </details>
     </Section>
   );
 }
@@ -119,7 +170,7 @@ function Range({ c }: { c: FieldCurve }) {
 
 type Op = "median" | "mean" | "gauss" | "despike" | "clip" | "scale" | "norm" | "splice" | "shift" | "resample";
 function EditSection() {
-  const s = useStore();
+  const s = useWork();
   const { sel, ref, ties, set } = useData();
   const [op, setOp] = useState<Op>("shift");
   const [a, setA] = useState(3);
@@ -210,7 +261,7 @@ function EditSection() {
 }
 
 function CalcSection() {
-  const s = useStore();
+  const s = useWork();
   const [name, setName] = useState("NEW");
   const [unit, setUnit] = useState("");
   const [src, setSrc] = useState("");
@@ -238,7 +289,7 @@ function CalcSection() {
 }
 
 function ZonesSection() {
-  const s = useStore();
+  const s = useWork();
   const edit = (id: string, p: Partial<Zone>) => s.setZones(s.zones.map((z) => (z.id === id ? { ...z, ...p } : z)));
   const add = () => s.patch({ pick: { label: "Click the top of the zone", done: (top) => setTimeout(() => useStore.getState().patch({ pick: { label: "Click the base of the zone", done: (b) => {
     const st = useStore.getState();
@@ -264,7 +315,7 @@ function ZonesSection() {
           ))}
         </tbody></table>
       )}
-      <div className="row">
+      <div className="row wrap">
         <button onClick={add}>Add by clicking</button>
         <button title="Name, top and optionally base on each line" onClick={load}>Load tops…</button>
         <button onClick={() => s.setZones([...s.zones, { id: uid("z"), name: `Zone ${s.zones.length + 1}`, top: +s.view.top.toFixed(1), base: +s.view.bottom.toFixed(1) }])}>Add visible</button>
@@ -274,7 +325,7 @@ function ZonesSection() {
 }
 
 function CoreSurvey() {
-  const s = useStore();
+  const s = useWork();
   const load = async (what: "core" | "survey") => {
     if (what === "core") {
       const c = await loadTable("core data", readCore, (x) => x.length);
@@ -310,7 +361,7 @@ function CoreSurvey() {
 
 /** Quick look at the selected curves, with the reference overlaid for depth matching. */
 export function DataPlot() {
-  const s = useStore();
+  const s = useWork();
   const { sel, ref, ties } = useData();
   const [mode, setMode] = useState<"hist" | "corr">("hist");
   const c = s.field?.curves.find((x) => x.mnemonic === sel[0]);
@@ -324,7 +375,7 @@ export function DataPlot() {
   );
 }
 export function Histogram({ curves }: { curves: FieldCurve[] }) {
-  const s = useStore();
+  const s = useWork();
   return (
     <div className="stack">
       {curves.map((c) => {
@@ -361,3 +412,5 @@ function Match({ a, b, ties }: { a: FieldCurve; b: FieldCurve; ties: Tie[] }) {
     lines={[{ ...nrm(a, a.depths), name: a.mnemonic }, { ...nrm(b, sh), name: `${b.mnemonic}${ties.length ? " after shift" : ""}` }].map((l, i) => ({ ...l, color: i ? "#f47230" : "#257de0" }))} />;
 }
 export { span };
+/** A curve is ticked, so there is something to plot. */
+export const useDataPlotReady = () => { const { sel } = useData(); return useStore((s) => !!s.field?.curves.some((c) => sel.includes(c.mnemonic))); };

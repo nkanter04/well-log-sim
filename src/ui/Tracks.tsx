@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useStore, type CurveDisplay } from "../model/store";
+import { curveVisible, trackVisible, useStore, viewNow, type CurveDisplay } from "../model/store";
 import { NUC_CURVES } from "../physics/nuclear";
 import { compPaint, columnLegend, volumesPaint, classesPaint, t2Paint } from "./columns";
 import { TrackMenu } from "./TrackMenu";
@@ -10,6 +10,16 @@ import { hexToRgba, toNormPoints } from "../render/lineRenderer";
 import { Crosshair, HEADER_BASE_PX, HEADER_ROW_PX, LogTrack, niceStep, type TrackCurve } from "./LogTrack";
 
 const GRAB_PX = 6;
+
+// Points for a curve and scale are kept, so that a change to one curve does not redo the others.
+const made = new WeakMap<object, { depths: ArrayLike<number>; min: number; max: number; log: boolean; points: Float32Array }>();
+function pointsFor(depths: ArrayLike<number>, values: ArrayLike<number>, d: CurveDisplay): Float32Array {
+  const m = made.get(values);
+  if (m && m.depths === depths && m.min === d.min && m.max === d.max && m.log === d.log) return m.points;
+  const points = toNormPoints(depths, values, d);
+  made.set(values, { depths, min: d.min, max: d.max, log: d.log, points });
+  return points;
+}
 
 function mkCurve(
   key: string,
@@ -28,7 +38,7 @@ function mkCurve(
     min: d.min,
     max: d.max,
     log: d.log,
-    series: { key, points: toNormPoints(depths, values, d), color: hexToRgba(d.color, alpha), width: d.width },
+    series: { key, points: pointsFor(depths, values, d), color: hexToRgba(d.color, alpha), width: d.width },
   };
 }
 
@@ -48,6 +58,7 @@ export function Tracks() {
   const t2 = useStore((s) => s.t2);
   const classNames = useStore((s) => s.classNames);
   const pick = useStore((s) => s.pick);
+  const seen = useStore((s) => viewNow(s));
   const [menu, setMenu] = useState<string | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const drag = useRef<{ kind: "boundary"; index: number } | { kind: "pan"; y0: number; top: number; bottom: number; h: number } | null>(null);
@@ -167,15 +178,18 @@ export function Tracks() {
     for (const t of tracks) m.set(t.id, []);
     if (refCurve && m.has("model")) m.get("model")!.push(refCurve);
     // Draw order: field (back), model, simulated (front).
+    const st = useStore.getState();
     for (const { track, c } of [...fieldCurves, ...modelCurves, ...simCurves, ...coreCurves]) {
+      if (!curveVisible(st, c.key)) continue;
       if (!m.has(track)) m.set(track, []);
       m.get(track)!.push(c);
     }
     return m;
-  }, [tracks, fieldCurves, modelCurves, simCurves, coreCurves, refCurve]);
+  }, [tracks, fieldCurves, modelCurves, simCurves, coreCurves, refCurve, seen]);
 
   const has = (m: string) => !!field?.curves.some((c) => c.mnemonic === m);
   const shown = tracks.filter((t) => {
+    if (!trackVisible(useStore.getState(), t.id)) return false;
     if (t.kind === "comp") return model.beds.some((b) => b.comp);
     if (t.kind === "volumes") return has("CSH") && has("PHIE") && has("SW");
     if (t.kind === "classes") return has("RCLASS");
@@ -191,6 +205,7 @@ export function Tracks() {
     nShown.current = tracks.length;
     lastWell.current = well;
   }, [tracks.length, well]);
+  useEffect(() => { wrap.current?.scrollTo({ left: 0 }); }, [seen]);
   const headerRows = Math.max(2, ...shown.map((t) => byTrack.get(t.id)?.length ?? 0));
 
   const highlight = useMemo<[number, number] | null>(

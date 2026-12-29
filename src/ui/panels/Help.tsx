@@ -8,10 +8,10 @@ export function HelpPanel() {
     <div className="prose">
       <Section title="A first interpretation">
         <ol>
-          <li>Open a LAS or CSV file. Curves are matched to gamma ray, density, neutron, resistivity and so on. Check the matches under Data.</li>
+          <li>Open a log file. Curves are matched to gamma ray, density, neutron, resistivity and so on. Check the table under Data, Curves used, and choose any that were not found.</li>
           <li>Look at the caliper and correct or blank bad hole before anything else.</li>
           <li>In Interpret, read shale values from a thick shale, then find Rw in a clean water zone.</li>
-          <li>Run the interpretation. Results update as you change a value.</li>
+          <li>Press Interpret. Results update as you change a value, and every change can be undone.</li>
           <li>Check it: core porosity, a Pickett plot, and the shale distribution plot.</li>
           <li>Add zones under Data and read net pay. Run Uncertainty before you quote one number.</li>
           <li>In thin beds, build a model and invert it. Compare simulated and measured logs.</li>
@@ -85,14 +85,16 @@ export function HelpPanel() {
           ["Core and pressure", "Load tables, or let sparse LAS curves such as COREPOR, COREPERM, CORESW and FPRESS become points when the file opens."],
           ["Tops and boundaries", "Tables with one zone or one depth on each line."],
           ["Saves", "LAS with results, CSV tables, plot images, and one project file with every well."],
-          ["Depth", "Feet inside the app. Files in metres are converted when opened."],
+          ["Depth", "Feet inside the app. Files in metres or tenths of an inch are converted when opened, and files logged from the bottom up are turned around."],
+          ["Curve names", "Common names from wireline and drilling tools are recognized, with or without units. When you choose a curve yourself, its name is remembered in this browser."],
+          ["Tracks shown", "Auto shows the logs, the results or the model, whichever suits the step you are in. Choose a set in the bar at the top to keep it."],
           ["Neutron", "Limestone units. Set the curve's own units under Interpret."],
-          ["Where data goes", "Nowhere. Everything runs in this browser. A copy of the open project is kept in this browser so that a refresh does not lose it. New clears that copy."],
+          ["Where data goes", "Nowhere. Everything runs in this browser. Copies of your last ten projects are kept in this browser, and listed under Data when you start a new one. Remove them there. They are not a backup: save a project file for anything that matters."],
           ["Formula functions", FUNCTION_NAMES.join(", ")],
         ]} />
       </Section>
       <Section title="Keys and mouse" open={false}>
-        <T rows={[["Drag", "Move along the well"], ["Strip on the left", "Whole log at a glance. Drag the frame to jump"], ["Wheel, Ctrl+wheel", "Scroll, zoom"], ["Drag a dashed line", "Move a bed boundary on the Model track"], ["Double-click the Model track", "Split a bed"], ["Delete", "Remove the selected bed"], ["Ctrl+Z, Ctrl+Y", "Undo, redo model changes"], ["Ctrl+O, Ctrl+S", "Open, save project"], ["Esc", "Clear selection"]]} />
+        <T rows={[["Drag", "Move along the well"], ["Strip on the left", "Whole log at a glance. Drag the frame to jump"], ["Wheel, Ctrl+wheel", "Scroll, zoom"], ["Drag a dashed line", "Move a bed boundary on the Model track"], ["Double-click the Model track", "Split a bed"], ["Delete", "Remove the selected bed"], ["Arrows, Page Up, Page Down", "Move along the well"], ["Home, End", "Top and bottom of the log"], ["+ and −", "Zoom"], ["Ctrl+Z, Ctrl+Y", "Undo, redo any change to your work"], ["Ctrl+O, Ctrl+S", "Open, save project. Ctrl+Shift+S saves under a new name"], ["Esc", "Clear selection"]]} />
       </Section>
       <Section title="References" open={false}>
         <ul className="refs">

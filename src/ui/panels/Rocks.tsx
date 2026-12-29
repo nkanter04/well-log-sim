@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useStore } from "../../model/store";
+import { useStore, useWork } from "../../model/store";
 import { gridOf, inputs, onGrid, PERM_TRACK, tvdOf } from "../../model/interp";
 import { blockedAccuracy, classify1d, fitJ, leverettJ, lorenz, pcHeight, predictForest, rockIndex, swFromJ, trainForest, type RockIndex } from "../../petro/rocktype";
 import type { InputRole } from "../../model/well";
@@ -17,7 +17,7 @@ const CLASS_COLORS = ["#257de0", "#f47230", "#00b894", "#6a4ce2", "#ec4647", "#f
 const IDX: Array<{ id: RockIndex; name: string }> = [{ id: "winland", name: "Winland pore-throat radius" }, { id: "fzi", name: "Flow zone indicator" }, { id: "rqi", name: "Reservoir quality index" }];
 
 export function RocksPanel() {
-  const s = useStore();
+  const s = useWork();
   const q = useRocks();
   const good = s.core.filter((c) => c.k > 0 && c.phi > 0);
   if (!good.length) return <Section title="Core needed"><Hint>Rock classes start from core porosity and permeability. Load a core table under Data, or open the synthetic example.</Hint></Section>;
@@ -124,7 +124,7 @@ function jSamples() {
   return out;
 }
 function Height() {
-  const s = useStore();
+  const s = useWork();
   const q = useRocks();
   const pts = jSamples();
   const n = Math.max(1, s.classNames.length);
@@ -162,7 +162,7 @@ function Height() {
 }
 
 export function RocksPlot() {
-  const s = useStore();
+  const s = useWork();
   const q = useRocks();
   const c = s.core.filter((x) => x.k > 0 && x.phi > 0);
   if (!c.length) return <div className="empty">Core plots appear here once core data is loaded.</div>;

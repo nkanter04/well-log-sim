@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useStore, type State } from "../../model/store";
+import { useStore, useWork, type State } from "../../model/store";
 import { curveLookup, gridOf, inputs, onGrid, paramsAt, zoneAt } from "../../model/interp";
 import { robustRange } from "../../las/catalog";
 import { neutronFromPhi, type Matrix } from "../../petro/materials";
@@ -20,7 +20,7 @@ const KINDS: Array<{ id: Kind; name: string }> = [
 ];
 
 export function PlotsPanel() {
-  const s = useStore();
+  const s = useWork();
   const p = usePlots();
   if (!s.field) return <NeedLogs />;
   const names = s.field.curves.map((c) => c.mnemonic);
@@ -78,8 +78,10 @@ export function samplesOf(s: State, zone: string, filter = "") {
 }
 
 export function PlotsPlot() {
-  const s = useStore();
+  const s = useWork();
   const p = usePlots();
+  // Scrolling matters here only when the plot is limited to the visible interval.
+  useStore((q) => (p.zone === "view" ? q.view : null));
   if (!s.field) return <div className="empty">Crossplots appear here once a well is loaded.</div>;
   const inp = inputs(s)!;
   const { g, take, depth } = samplesOf(s, p.zone, p.filter);

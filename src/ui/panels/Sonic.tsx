@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useStore } from "../../model/store";
+import { useWork } from "../../model/store";
 import { inputs, onGrid } from "../../model/interp";
 import { bedProps } from "../../physics/nuclear";
 import { brine, hydrocarbon } from "../../petro/fluids";
@@ -13,7 +13,7 @@ interface SS { dtc: number; dts: number; rho: number; dtf: number; rhof: number;
 const useSonic = create<SS>((set) => ({ dtc: 85, dts: 145, rho: 2.3, dtf: 200, rhof: 1.1, freq: 8, radius: 4.25, tMax: 5, res: null, sw2: 1, rho2: 0.2, set: (p) => set(p) }));
 
 export function SonicPanel() {
-  const s = useStore();
+  const s = useWork();
   const q = useSonic();
   const bed = s.selectedBed != null ? bedProps(s.model)[s.selectedBed] : null;
   const inp = s.field ? inputs(s) : null;

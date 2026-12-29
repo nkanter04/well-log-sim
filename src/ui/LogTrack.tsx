@@ -232,7 +232,7 @@ export function LogTrack(p: Props) {
   const depthAt = (y: number) => p.view.top + (y / size.h) * (p.view.bottom - p.view.top);
 
   return (
-    <div className="track" style={{ flexGrow: p.width ?? 1, minWidth: Math.round(130 * (p.width ?? 1)) }}>
+    <div className="track" style={{ flexGrow: p.width ?? 1, minWidth: Math.round(94 * (p.width ?? 1)) }}>
       <div className="track-head" style={{ height: HEADER_BASE_PX + p.headerRows * HEADER_ROW_PX }}>
         <button className="track-title" onClick={p.onHead} title="Track settings">{p.title}</button>
         {p.head}
