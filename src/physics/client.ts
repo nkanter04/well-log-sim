@@ -48,11 +48,11 @@ export function startSimWorker() {
     const top = s.view.top - pad;
     const bottom = s.view.bottom + pad;
     const step = Math.max(0.05, Math.min(0.5, (bottom - top) / 2000));
-    pending = { model: s.model, tools: s.tools, top, bottom, step, skinEffect: s.skinEffect };
+    pending = { model: s.model, tools: s.tools, top, bottom, step, skinEffect: s.skinEffect, nuc: s.nuc };
     send();
   };
   useStore.subscribe((s, prev) => {
-    if (s.model !== prev.model || s.tools !== prev.tools || s.skinEffect !== prev.skinEffect) request();
+    if (s.model !== prev.model || s.tools !== prev.tools || s.skinEffect !== prev.skinEffect || s.nuc !== prev.nuc) request();
     else if (s.view !== prev.view) {
       // Only recompute on pan/zoom if the view left the padded simulated range or resolution changed a lot.
       const sim = s.sim;

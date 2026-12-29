@@ -104,7 +104,7 @@ export const WELL_KEYS = ["name", "model", "field", "header", "display", "tracks
 
 export interface CurveInput { mnemonic: string; unit: string; description: string; values: Float64Array; depths?: Float64Array; family?: Family; style?: Partial<CurveDisplay> }
 
-interface State {
+export interface State {
   /** Loaded wells; the active one is a stale copy until the next switch. */
   wells: Array<{ id: string; data: WellData }>;
   activeWell: string;

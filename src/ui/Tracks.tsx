@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore, type CurveDisplay } from "../model/store";
+import { NUC_CURVES } from "../physics/nuclear";
+import { compPaint, columnLegend, volumesPaint, classesPaint, t2Paint } from "./columns";
+import { TrackMenu } from "./TrackMenu";
+import { tvdAt } from "../petro/curveops";
 import { bedSpan } from "../model/types";
 import { hexToRgba, toNormPoints } from "../render/lineRenderer";
 import { Crosshair, HEADER_BASE_PX, HEADER_ROW_PX, LogTrack, niceStep, type TrackCurve } from "./LogTrack";
@@ -37,6 +41,13 @@ export function Tracks() {
   const tracks = useStore((s) => s.tracks);
   const auto = useStore((s) => s.auto);
   const selected = useStore((s) => s.selectedBed);
+  const brush = useStore((s) => s.brush);
+  const zones = useStore((s) => s.zones);
+  const core = useStore((s) => s.core);
+  const t2 = useStore((s) => s.t2);
+  const classNames = useStore((s) => s.classNames);
+  const pick = useStore((s) => s.pick);
+  const [menu, setMenu] = useState<string | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const drag = useRef<{ kind: "boundary"; index: number } | { kind: "pan"; y0: number; top: number; bottom: number; h: number } | null>(null);
   const [cursor, setCursor] = useState<string>("default");
@@ -117,23 +128,60 @@ export function Tracks() {
       if (!vals || !t.enabled || !d?.track) continue;
       out.push({ track: d.track, c: mkCurve(`s:${t.id}`, t.label, "Ω·m", d, sim.depths, vals) });
     }
+    for (const c of NUC_CURVES) {
+      const vals = sim.curves[`n:${c.id}`];
+      const d = display[`n:${c.id}`];
+      if (vals && d?.track) out.push({ track: d.track, c: mkCurve(`n:${c.id}`, `${c.id.toUpperCase()} sim`, c.unit, d, sim.depths, vals) });
+    }
     return out;
   }, [sim, tools, display]);
+
+  // Core plugs on the porosity and permeability scales of the matching results.
+  const coreCurves = useMemo(() => {
+    const out: Array<{ track: string; c: TrackCurve }> = [];
+    if (!core.length) return out;
+    const z = core.map((c) => c.depth);
+    const add = (key: string, like: string, label: string, unit: string, v: number[]) => {
+      const d = display[like];
+      if (d?.track) out.push({ track: d.track, c: { ...mkCurve(key, label, unit, { ...d, color: "#db2777" }, z, v), dots: true } });
+    };
+    add("core:phi", "f:PHIE", "Core porosity", "V/V", core.map((c) => c.phi));
+    add("core:k", "f:PERM", "Core permeability", "MD", core.map((c) => c.k));
+    if (core.some((c) => c.sw != null)) add("core:sw", "f:SW", "Core Sw", "V/V", core.map((c) => c.sw ?? NaN));
+    return out;
+  }, [core, display]);
+
+  const paints = useMemo(() => {
+    const fc = (m: string) => field?.curves.find((c) => c.mnemonic === m);
+    return {
+      comp: compPaint(model),
+      volumes: volumesPaint(fc("CSH"), fc("PHIE"), fc("SW")),
+      classes: classesPaint(fc("RCLASS"), classNames),
+      t2: t2Paint(t2),
+    };
+  }, [model, field, classNames, t2]);
 
   const byTrack = useMemo(() => {
     const m = new Map<string, TrackCurve[]>();
     for (const t of tracks) m.set(t.id, []);
     if (refCurve && m.has("model")) m.get("model")!.push(refCurve);
     // Draw order: field (back), model, simulated (front).
-    for (const { track, c } of [...fieldCurves, ...modelCurves, ...simCurves]) {
+    for (const { track, c } of [...fieldCurves, ...modelCurves, ...simCurves, ...coreCurves]) {
       if (!m.has(track)) m.set(track, []);
       m.get(track)!.push(c);
     }
     return m;
-  }, [tracks, fieldCurves, modelCurves, simCurves, refCurve]);
+  }, [tracks, fieldCurves, modelCurves, simCurves, coreCurves, refCurve]);
 
-  const shown = tracks.filter((t) => t.id === "model" || (byTrack.get(t.id)?.length ?? 0) > 0);
-  const headerRows = Math.max(1, ...shown.map((t) => byTrack.get(t.id)?.length ?? 0));
+  const has = (m: string) => !!field?.curves.some((c) => c.mnemonic === m);
+  const shown = tracks.filter((t) => {
+    if (t.kind === "comp") return model.beds.some((b) => b.comp);
+    if (t.kind === "volumes") return has("CSH") && has("PHIE") && has("SW");
+    if (t.kind === "classes") return has("RCLASS");
+    if (t.kind === "t2") return !!t2;
+    return t.id === "model" || (byTrack.get(t.id)?.length ?? 0) > 0;
+  });
+  const headerRows = Math.max(2, ...shown.map((t) => byTrack.get(t.id)?.length ?? 0));
 
   const highlight = useMemo<[number, number] | null>(
     () => (selected != null && selected < model.beds.length ? bedSpan(model, selected) : null),
@@ -196,7 +244,9 @@ export function Tracks() {
   };
 
   return (
-    <div className="tracks" ref={wrap}>
+    <div className={`tracks ${pick ? "picking" : ""}`} ref={wrap}>
+      {pick && <div className="pick-bar">{pick.label} <button className="link" onClick={() => useStore.getState().patch({ pick: null })}>Cancel</button></div>}
+      {menu && <TrackMenu id={menu} onClose={() => setMenu(null)} />}
       <DepthTrack headerRows={headerRows} />
       {shown.map((t) => {
         const isModel = t.id === "model";
@@ -207,7 +257,14 @@ export function Tracks() {
             curves={byTrack.get(t.id) ?? []}
             view={view}
             boundaries={model.boundaries}
-            showBoundaries={isModel}
+            showBoundaries={isModel || t.kind === "comp"}
+            brush={brush}
+            zones={zones}
+            fills={t.fills}
+            width={t.width}
+            paint={t.kind && t.kind !== "curves" ? paints[t.kind] : undefined}
+            head={t.kind && t.kind !== "curves" ? columnLegend(t.kind, model, classNames) : undefined}
+            onHead={() => setMenu(menu === t.id ? null : t.id)}
             highlight={highlight}
             headerRows={headerRows}
             cursor={isModel ? cursor : "grab"}
@@ -224,6 +281,8 @@ export function Tracks() {
 
 function DepthTrack({ headerRows }: { headerRows: number }) {
   const view = useStore((s) => s.view);
+  const survey = useStore((s) => s.survey);
+  const zones = useStore((s) => s.zones);
   const box = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   const [h, setH] = useState(0);
@@ -234,11 +293,12 @@ function DepthTrack({ headerRows }: { headerRows: number }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const W = survey ? 112 : 64;
   useEffect(() => {
     const c = cv.current;
     if (!c || !h) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = 60;
+    const w = W;
     c.width = w * dpr;
     c.height = h * dpr;
     const g = c.getContext("2d")!;
@@ -254,17 +314,33 @@ function DepthTrack({ headerRows }: { headerRows: number }) {
     for (let d = Math.ceil(view.top / step) * step; d <= view.bottom; d += step) {
       const y = ((d - view.top) / span) * h;
       if (y < 6 || y > h - 6) continue;
-      g.fillText(d.toFixed(digits), w - 8, y);
+      g.fillText(d.toFixed(digits), survey ? 58 : w - 8, y);
+      if (survey) g.fillText(tvdAt(survey.path, d).toFixed(1), w - 6, y);
     }
-  }, [view, h]);
+    const col = getComputedStyle(document.documentElement).getPropertyValue("--zone").trim();
+    for (const z of zones) {
+      const y0 = Math.max(0, ((z.top - view.top) / span) * h), y1 = Math.min(h, ((z.base - view.top) / span) * h);
+      if (y1 <= y0) continue;
+      g.fillStyle = col;
+      g.fillRect(0, y0, 3, y1 - y0);
+      if (y1 - y0 > 40) {
+        g.save();
+        g.translate(10, (y0 + y1) / 2);
+        g.rotate(-Math.PI / 2);
+        g.textAlign = "center";
+        g.fillText(z.name, 0, 0);
+        g.restore();
+      }
+    }
+  }, [view, h, survey, zones, W]);
   return (
-    <div className="track depth">
+    <div className="track depth" style={{ flex: `0 0 ${W + 2}px`, minWidth: W + 2 }}>
       <div className="track-head" style={{ height: HEADER_BASE_PX + headerRows * HEADER_ROW_PX }}>
         <div className="track-title">Depth</div>
-        <div className="curve-head empty">ft MD</div>
+        <div className="curve-head empty">{survey ? "ft MD · TVD" : "ft MD"}</div>
       </div>
       <div className="track-body" ref={box}>
-        <canvas ref={cv} className="layer" style={{ width: 60 }} />
+        <canvas ref={cv} className="layer" style={{ width: W }} />
         <Crosshair view={view} />
       </div>
     </div>

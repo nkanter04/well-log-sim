@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { simulateAll } from "./live";
 import { designWeights } from "./arrayInduction";
+import { simulateNuclear, type NucCurve } from "./nuclear";
 import type { EarthModel, ToolSpec } from "../model/types";
 
 export interface SimRequest {
@@ -11,6 +12,7 @@ export interface SimRequest {
   bottom: number;
   step: number;
   skinEffect: boolean;
+  nuc: NucCurve[];
 }
 
 export type WorkerMessage =
@@ -38,6 +40,12 @@ ctx.onmessage = (ev: MessageEvent<SimRequest>) => {
     for (const c of sims) {
       curves[c.toolId] = c.values;
       transfer.push(c.values.buffer as ArrayBuffer);
+    }
+    if (r.nuc.length && r.model.beds.some((b) => b.comp)) {
+      for (const [k, v] of Object.entries(simulateNuclear(r.model, r.nuc, depths))) {
+        curves[`n:${k}`] = v!;
+        transfer.push(v!.buffer as ArrayBuffer);
+      }
     }
     const msg: WorkerMessage = { type: "result", id: r.id, depths, curves, ms: performance.now() - t };
     ctx.postMessage(msg, transfer);

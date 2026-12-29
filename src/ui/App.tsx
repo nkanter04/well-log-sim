@@ -1,171 +1,189 @@
-import { useEffect, useRef } from "react";
-import { useStore } from "../model/store";
-import { parseLas, writeLas, type LasCurve } from "../las/las";
+import { useEffect, useState } from "react";
+import { useStore, type ModuleId } from "../model/store";
+import { exportLas, readCurves } from "../model/imports";
+import { clearSaved, deserialize, restore, serialize } from "../model/project";
+import { useJob } from "../jobs/client";
+import { download, openFile } from "./kit";
 import { Tracks } from "./Tracks";
-import { SidePanel } from "./SidePanel";
 import { FpsMeter } from "./FpsMeter";
 import { Readout } from "./Readout";
+import { DataPanel, DataPlot } from "./panels/Data";
+import { ModelPanel, ModelPlot } from "./panels/Model";
+import { SimulatePanel } from "./panels/Simulate";
+import { InterpretPanel, InterpretPlot } from "./panels/Interpret";
+import { PlotsPanel, PlotsPlot } from "./panels/Plots";
+import { InvertPanel, InvertPlot } from "./panels/Invert";
+import { RocksPanel, RocksPlot } from "./panels/Rocks";
+import { NmrPanel, NmrPlot } from "./panels/Nmr";
+import { SonicPanel, SonicPlot } from "./panels/Sonic";
+import { InvasionPanel, InvasionPlot } from "./panels/Invasion";
+import { TestingPanel, TestingPlot } from "./panels/Testing";
+import { WellsPanel, WellsView } from "./panels/Wells";
+import { ScriptPanel, ScriptPlot } from "./panels/Script";
+import { HelpPanel } from "./panels/Help";
+
+const MODULES: Array<{ id: ModuleId; name: string; panel: () => React.ReactNode; plot?: () => React.ReactNode }> = [
+  { id: "data", name: "Data", panel: DataPanel, plot: DataPlot },
+  { id: "model", name: "Model", panel: ModelPanel, plot: ModelPlot },
+  { id: "simulate", name: "Simulate", panel: SimulatePanel },
+  { id: "interpret", name: "Interpret", panel: InterpretPanel, plot: InterpretPlot },
+  { id: "plots", name: "Crossplots", panel: PlotsPanel, plot: PlotsPlot },
+  { id: "invert", name: "Invert", panel: InvertPanel, plot: InvertPlot },
+  { id: "rocks", name: "Rock types", panel: RocksPanel, plot: RocksPlot },
+  { id: "nmr", name: "NMR", panel: NmrPanel, plot: NmrPlot },
+  { id: "sonic", name: "Sonic", panel: SonicPanel, plot: SonicPlot },
+  { id: "invasion", name: "Invasion", panel: InvasionPanel, plot: InvasionPlot },
+  { id: "testing", name: "Pressure", panel: TestingPanel, plot: TestingPlot },
+  { id: "wells", name: "Multi-well", panel: WellsPanel },
+  { id: "script", name: "Script", panel: ScriptPanel, plot: ScriptPlot },
+  { id: "help", name: "Methods", panel: HelpPanel },
+];
+
+export async function openAny(files: File[]) {
+  for (const f of files) {
+    const st = useStore.getState();
+    try {
+      const text = await f.text();
+      if (/\.(wls|json)$/i.test(f.name)) {
+        restore(deserialize(text));
+        st.setStatus(`Opened project ${f.name}`);
+        continue;
+      }
+      st.loadField(f.name, readCurves(f.name, text));
+      const s = useStore.getState();
+      s.setStatus(`Loaded ${f.name}: ${s.field?.curves.length ?? 0} curves${s.status.startsWith("Built") ? `. ${s.status}` : ""}`);
+    } catch (e) {
+      st.setStatus(`Could not read ${f.name}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+}
+export const pickFiles = async () => openAny(await openFile(".las,.csv,.txt,.wls,.json", true));
+export const saveProject = () => {
+  const s = useStore.getState();
+  download(`${s.name.replace(/[^\w.-]+/g, "_") || "project"}.wls`, serialize(), "application/json");
+  s.setStatus("Saved the project file with every well, model and setting");
+};
 
 export function App() {
-  const status = useStore((s) => s.status);
-  const sim = useStore((s) => s.sim);
-  const canUndo = useStore((s) => s.past.length > 0);
-  const canRedo = useStore((s) => s.future.length > 0);
-  const view = useStore((s) => s.view);
-  const sidebarOpen = useStore((s) => s.sidebarOpen);
-  const hasField = useStore((s) => !!s.field);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const s = useStore();
+  const job = useJob();
+  const [showPlot, setShowPlot] = useState(true);
+  const [plotW, setPlotW] = useState(42);
+  const [drop, setDrop] = useState(false);
+  const wells = s.allWells();
+  const mod = MODULES.find((m) => m.id === s.module)!;
+  const Panel = mod.panel;
+  const PlotPane = mod.plot;
+  const multi = s.module === "wells";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tgt = e.target as HTMLElement;
       const inForm = ["INPUT", "SELECT", "TEXTAREA"].includes(tgt.tagName);
-      // Typing in a text/number field keeps its native undo; sliders/checkboxes still get app undo.
-      const textField = inForm && !["range", "checkbox", "color"].includes((tgt as HTMLInputElement).type);
-      if (textField) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      const st = useStore.getState();
+      if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        useStore.getState().undo();
-      } else if (mod && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) {
-        e.preventDefault();
-        useStore.getState().redo();
-      } else if (e.key === "Delete" && !inForm) {
-        // Only Delete (not Backspace), and never while a slider/checkbox has focus.
-        const i = useStore.getState().selectedBed;
-        if (i != null) useStore.getState().removeBed(i);
-      } else if (e.key === "Escape") {
-        useStore.getState().selectBed(null);
+        return saveProject();
       }
+      if (mod && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        return void pickFiles();
+      }
+      // Typing in a text or number field keeps its own undo.
+      if (inForm && !["range", "checkbox", "color"].includes((tgt as HTMLInputElement).type)) return;
+      if (mod && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) st.redo();
+        else st.undo();
+      } else if (mod && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        st.redo();
+      } else if (e.key === "Delete" && !inForm) {
+        if (st.selectedBed != null) st.removeBed(st.selectedBed);
+      } else if (e.key === "Escape") st.patch({ selectedBed: null, brush: [], pick: null });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const openLas = async (f: File) => {
-    const text = await f.text();
-    try {
-      const las = parseLas(text);
-      if (las.curves.length < 2) throw new Error("no curves found");
-      useStore.getState().loadField(f.name, las);
-      const s = useStore.getState();
-      const n = s.field?.curves.length ?? 0;
-      const built = s.status.startsWith("Built") ? ` · ${s.status.toLowerCase()}` : "";
-      s.setStatus(`Loaded ${f.name}: ${n} curves${built}`);
-    } catch (e) {
-      useStore.getState().setStatus(`Could not read ${f.name}: ${String(e)}`);
-    }
-  };
-
-  const exportLas = () => {
-    const s = useStore.getState();
-    if (!s.sim) return;
-    const { depths, curves } = s.sim;
-    const out: LasCurve[] = [{ mnemonic: "DEPT", unit: "F", description: "Depth", data: depths }];
-    // Model curves sampled on the same grid.
-    const rt = new Float64Array(depths.length);
-    const rxo = new Float64Array(depths.length);
-    for (let i = 0; i < depths.length; i++) {
-      let j = 0;
-      while (j < s.model.boundaries.length && s.model.boundaries[j] <= depths[i]) j++;
-      rt[i] = s.model.beds[j].rt;
-      rxo[i] = s.model.beds[j].ri > s.model.borehole.diameter / 2 ? s.model.beds[j].rxo : s.model.beds[j].rt;
-    }
-    out.push({ mnemonic: "RT_MOD", unit: "OHMM", description: "Model Rt", data: rt });
-    out.push({ mnemonic: "RXO_MOD", unit: "OHMM", description: "Model Rxo", data: rxo });
-    for (const t of s.tools) {
-      const c = curves[t.id];
-      if (c) out.push({ mnemonic: t.id.toUpperCase(), unit: "OHMM", description: `Simulated ${t.label}`, data: c });
-    }
-    const blob = new Blob([writeLas(out, { wellName: "SYNTHETIC" })], { type: "text/plain" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "simulated.las";
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-
-  const fitView = () => {
-    const s = useStore.getState();
-    if (s.field) {
-      s.setView({ top: s.field.top, bottom: s.field.bottom });
-      return;
-    }
-    const b = s.model.boundaries;
-    if (b.length) {
-      const pad = Math.max(10, (b[b.length - 1] - b[0]) * 0.15);
-      s.setView({ top: b[0] - pad, bottom: b[b.length - 1] + pad });
-    }
-  };
-
-  /** Keep the view centre, change the visible depth span. */
-  const setSpan = (span: number) => {
-    const s = useStore.getState();
+  const span = s.view.bottom - s.view.top;
+  const setSpan = (x: number) => {
     const mid = (s.view.top + s.view.bottom) / 2;
-    s.setView({ top: mid - span / 2, bottom: mid + span / 2 });
+    s.setView({ top: mid - x / 2, bottom: mid + x / 2 });
   };
-  const span = view.bottom - view.top;
-  const SPANS = [20, 50, 100, 200, 500, 1000];
+  const fit = () => {
+    if (s.field) return s.setView({ top: s.field.top, bottom: s.field.bottom });
+    const b = s.model.boundaries;
+    if (!b.length) return;
+    const pad = Math.max(10, (b[b.length - 1] - b[0]) * 0.15);
+    s.setView({ top: b[0] - pad, bottom: b[b.length - 1] + pad });
+  };
+  const SPANS = [20, 50, 100, 200, 500, 1000, 2000];
+  const guard = (f: () => void) => () => {
+    try { f(); } catch (e) { s.setStatus(e instanceof Error ? e.message : String(e)); }
+  };
+  const resize = (e: React.PointerEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    const main = el.parentElement!.getBoundingClientRect();
+    el.setPointerCapture(e.pointerId);
+    const mv = (q: PointerEvent) => setPlotW(Math.min(70, Math.max(22, ((main.right - q.clientX) / main.width) * 100)));
+    el.addEventListener("pointermove", mv);
+    el.addEventListener("pointerup", () => el.removeEventListener("pointermove", mv), { once: true });
+  };
 
   return (
-    <div className={`app ${sidebarOpen ? "" : "no-side"}`}>
+    <div className="app" onDragOver={(e) => { e.preventDefault(); setDrop(true); }} onDragLeave={(e) => e.currentTarget === e.target && setDrop(false)}
+      onDrop={(e) => { e.preventDefault(); setDrop(false); void openAny(Array.from(e.dataTransfer.files)); }}>
       <header className="toolbar">
-        <button className="icon" onClick={() => useStore.getState().toggleSidebar()} title={sidebarOpen ? "Hide panel" : "Show panel"} aria-label="Toggle side panel">
-          {sidebarOpen ? "⟨" : "☰"}
-        </button>
         <div className="brand">Well Log Sim</div>
-        <button onClick={() => fileInput.current?.click()}>Open LAS…</button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".las,.LAS,.txt"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) openLas(f);
-            e.target.value = "";
-          }}
-        />
-        <button onClick={exportLas} disabled={!sim}>
-          Export LAS
-        </button>
+        <select className="well" aria-label="Well" value={s.activeWell} onChange={(e) => s.switchWell(e.target.value)}>
+          {wells.map((w) => <option key={w.id} value={w.id}>{w.data.name}</option>)}
+        </select>
+        <button onClick={pickFiles} title="LAS, CSV or project file (Ctrl+O). You can also drop files on the window.">Open…</button>
+        <button onClick={saveProject} title="Save every well and setting to one file (Ctrl+S)">Save project</button>
+        <button onClick={guard(() => download(`${s.name.replace(/[^\w.-]+/g, "_")}.las`, exportLas(s)))}>Export LAS</button>
+        <button onClick={() => window.confirm("Start a new project? Save first if you want to keep this one.") && void clearSaved()}>New</button>
         <span className="sep" />
-        <button onClick={() => useStore.getState().undo()} disabled={!canUndo} title="Ctrl+Z">
-          Undo
-        </button>
-        <button onClick={() => useStore.getState().redo()} disabled={!canRedo} title="Ctrl+Y">
-          Redo
-        </button>
+        <button onClick={s.undo} disabled={!s.past.length} title="Undo a model change (Ctrl+Z)">Undo</button>
+        <button onClick={s.redo} disabled={!s.future.length} title="Redo (Ctrl+Y)">Redo</button>
         <span className="sep" />
-        <button onClick={fitView}>{hasField ? "Whole log" : "Fit model"}</button>
-        <label className="span-pick" title="Visible depth span">
-          Span
-          <select value={SPANS.includes(Math.round(span)) ? String(Math.round(span)) : ""} onChange={(e) => e.target.value && setSpan(Number(e.target.value))}>
-            {!SPANS.includes(Math.round(span)) && <option value="">{Math.round(span)} ft</option>}
-            {SPANS.map((s) => (
-              <option key={s} value={s}>
-                {s} ft
-              </option>
-            ))}
-          </select>
-        </label>
-        <button className="icon" onClick={() => setSpan(span / 1.5)} title="Zoom in (Ctrl+wheel)" aria-label="Zoom in">
-          +
-        </button>
-        <button className="icon" onClick={() => setSpan(span * 1.5)} title="Zoom out (Ctrl+wheel)" aria-label="Zoom out">
-          −
-        </button>
+        <button onClick={fit}>{s.field ? "Whole log" : "Fit model"}</button>
+        <select className="spanpick" aria-label="Visible depth span" value={SPANS.includes(Math.round(span)) ? Math.round(span) : ""} onChange={(e) => e.target.value && setSpan(+e.target.value)}>
+          {!SPANS.includes(Math.round(span)) && <option value="">{Math.round(span)} ft</option>}
+          {SPANS.map((x) => <option key={x} value={x}>{x} ft</option>)}
+        </select>
         <span className="grow" />
-        <span className="status">{status}</span>
-        {sim && <span className="status mono">sim {sim.ms.toFixed(0)} ms</span>}
+        {s.brush.length > 0 && <button className="link" onClick={() => s.patch({ brush: [] })}>Clear selection</button>}
+        {PlotPane && <button onClick={() => setShowPlot(!showPlot)}>{showPlot ? "Hide plots" : "Show plots"}</button>}
+        <button onClick={s.toggleSidebar}>{s.sidebarOpen ? "Hide panel" : "Show panel"}</button>
         <FpsMeter />
       </header>
       <Readout />
       <main className="main">
-        {sidebarOpen && <SidePanel />}
-        <Tracks />
+        <nav className="rail" aria-label="Modules">
+          {MODULES.map((m) => <button key={m.id} className={m.id === s.module ? "on" : ""} aria-current={m.id === s.module} onClick={() => s.setModule(m.id)}>{m.name}</button>)}
+        </nav>
+        {s.sidebarOpen && <aside className="side" key={`${s.activeWell}-${s.module}`}><Panel /></aside>}
+        {multi ? <WellsView /> : <Tracks />}
+        {PlotPane && showPlot && !multi && (
+          <>
+            <div className="grip" onPointerDown={resize} role="separator" aria-orientation="vertical" />
+            <section className="plots" style={{ flexBasis: `${plotW}%` }} key={`p-${s.activeWell}-${s.module}`}><PlotPane /></section>
+          </>
+        )}
+        {drop && <div className="drop">Drop LAS, CSV or project files here</div>}
       </main>
-      <footer className="footer">Drag a dashed bed boundary · click a bed to select · double-click to split · Del deletes the selected bed · Ctrl+Z undo</footer>
+      <footer className="footer">
+        <span className="status" role="status">{s.status}</span>
+        {job.job && (
+          <span className="job">
+            {job.job.title} <progress value={job.job.f} max={1} /> {job.job.note} <button className="link" onClick={job.cancel}>Stop</button>
+          </span>
+        )}
+        <span className="grow" />
+        <span className="dim">Drag to pan, Ctrl+wheel to zoom. Click a track title for its settings.{s.sim ? ` Live simulation ${s.sim.ms.toFixed(0)} ms.` : ""}</span>
+      </footer>
     </div>
   );
 }

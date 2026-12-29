@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LineRenderer, type LineSeries } from "../render/lineRenderer";
-import { useHover, type View } from "../model/store";
+import { useHover, useStore, type Fill, type View } from "../model/store";
 
 export interface TrackCurve {
   key: string;
@@ -11,7 +11,12 @@ export interface TrackCurve {
   max: number;
   log: boolean;
   series: LineSeries;
+  /** Core or tie points drawn as dots; same normalized x as the lines. */
+  dots?: boolean;
 }
+
+/** Custom painting for tracks that are not made of curves. */
+export type Paint = (g: CanvasRenderingContext2D, w: number, h: number, yOf: (d: number) => number, depthAt: (y: number) => number) => void;
 
 interface Props {
   title: string;
@@ -26,6 +31,13 @@ interface Props {
   onPointerUp?: (e: React.PointerEvent<HTMLCanvasElement>) => void;
   onDoubleClick?: (depth: number) => void;
   cursor?: string;
+  paint?: Paint;
+  fills?: Fill[];
+  brush: Array<[number, number]>;
+  zones?: Array<{ name: string; top: number; base: number }>;
+  width?: number;
+  head?: React.ReactNode;
+  onHead?: () => void;
 }
 
 export const HEADER_ROW_PX = 17;
@@ -91,7 +103,7 @@ export function LogTrack(p: Props) {
       c.height = H;
     }
     r.draw(
-      p.curves.map((x) => x.series),
+      p.curves.filter((x) => !x.dots).map((x) => x.series),
       { xmin: 0, xmax: 1, ytop: p.view.top, ybottom: p.view.bottom },
     );
   }, [p.curves, p.view, size]);
@@ -121,6 +133,9 @@ export function LogTrack(p: Props) {
       }
     }
 
+    p.paint?.(g, w, h, yOf, (y) => p.view.top + (y / h) * (p.view.bottom - p.view.top));
+    for (const f of p.fills ?? []) paintFill(g, w, h, p.view, p.curves, f);
+
     g.lineWidth = 1;
     const vline = (x: number, strong: boolean) => {
       const xx = Math.round(x) + 0.5;
@@ -130,7 +145,9 @@ export function LogTrack(p: Props) {
       g.lineTo(xx, h);
       g.stroke();
     };
-    if (gridCurve?.log && gridCurve.min > 0 && gridCurve.max > 0) {
+    if (p.paint) {
+      // Image and column tracks carry no value grid.
+    } else if (gridCurve?.log && gridCurve.min > 0 && gridCurve.max > 0) {
       const lo = Math.log10(Math.min(gridCurve.min, gridCurve.max));
       const hi = Math.log10(Math.max(gridCurve.min, gridCurve.max));
       for (let e = Math.floor(lo); e <= Math.ceil(hi); e++) {
@@ -173,14 +190,51 @@ export function LogTrack(p: Props) {
       }
       g.setLineDash([]);
     }
-  }, [p.view, gridCurve?.log, gridCurve?.min, gridCurve?.max, p.boundaries, p.showBoundaries, p.highlight, size]);
+
+    for (const c of p.curves) {
+      if (!c.dots) continue;
+      const q = c.series.points;
+      g.fillStyle = c.color;
+      g.strokeStyle = cssVar("--track-bg");
+      for (let i = 0; i < q.length; i += 2) {
+        const y = yOf(q[i + 1]);
+        if (q[i] > 1e29 || y < -5 || y > h + 5) continue;
+        g.beginPath();
+        g.arc(q[i] * w, y, 3, 0, 7);
+        g.fill();
+        g.stroke();
+      }
+    }
+    // Selected intervals: a bar on the left edge and a light tint.
+    for (const [a, b] of p.brush) {
+      const y0 = yOf(a), y1 = Math.max(yOf(b), y0 + 1);
+      if (y1 < 0 || y0 > h) continue;
+      g.fillStyle = cssVar("--brush");
+      g.fillRect(0, y0, w, y1 - y0);
+      g.fillStyle = cssVar("--accent");
+      g.fillRect(0, y0, 3, y1 - y0);
+    }
+    for (const z of p.zones ?? []) {
+      g.strokeStyle = cssVar("--zone");
+      g.lineWidth = 1.5;
+      for (const d of [z.top, z.base]) {
+        const y = Math.round(yOf(d));
+        if (y < 0 || y > h) continue;
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(w, y);
+        g.stroke();
+      }
+    }
+  }, [p.view, p.curves, p.paint, p.fills, p.brush, p.zones, gridCurve?.log, gridCurve?.min, gridCurve?.max, p.boundaries, p.showBoundaries, p.highlight, size]);
 
   const depthAt = (y: number) => p.view.top + (y / size.h) * (p.view.bottom - p.view.top);
 
   return (
-    <div className="track">
+    <div className="track" style={{ flexGrow: p.width ?? 1, minWidth: Math.round(130 * (p.width ?? 1)) }}>
       <div className="track-head" style={{ height: HEADER_BASE_PX + p.headerRows * HEADER_ROW_PX }}>
-        <div className="track-title">{p.title}</div>
+        <button className="track-title" onClick={p.onHead} title="Track settings">{p.title}</button>
+        {p.head}
         {p.curves.map((c) => (
           <div className="curve-head" key={c.key} title={`${c.label} (${c.unit})`}>
             <span>{fmtScale(c.min)}</span>
@@ -192,7 +246,7 @@ export function LogTrack(p: Props) {
             <span>{fmtScale(c.max)}</span>
           </div>
         ))}
-        {p.curves.length === 0 && <div className="curve-head empty">no curves</div>}
+        {p.curves.length === 0 && !p.head && <div className="curve-head empty">no curves</div>}
       </div>
       <div className="track-body" ref={box}>
         <canvas ref={ov} className="layer" />
@@ -200,7 +254,15 @@ export function LogTrack(p: Props) {
           ref={gl}
           className="layer"
           style={{ cursor: p.cursor }}
-          onPointerDown={(e) => p.onPointerDown?.(e, depthAt)}
+          onPointerDown={(e) => {
+            const pick = useStore.getState().pick;
+            if (pick) {
+              const r = e.currentTarget.getBoundingClientRect();
+              useStore.getState().patch({ pick: null });
+              return pick.done(Math.round(depthAt(e.clientY - r.top) * 100) / 100);
+            }
+            p.onPointerDown?.(e, depthAt);
+          }}
           onPointerMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             useHover.getState().set(depthAt(e.clientY - r.top));
@@ -232,4 +294,41 @@ export function niceStep(raw: number): number {
   const e = Math.pow(10, Math.floor(Math.log10(raw)));
   const m = raw / e;
   return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * e;
+}
+
+/** Normalized x of a series at depth z; NaN in gaps. */
+function xAt(q: Float32Array, z: number): number {
+  const n = q.length / 2;
+  if (n < 2) return NaN;
+  const up = q[1] <= q[2 * n - 1];
+  let lo = 0, hi = n - 1;
+  if (up ? z < q[1] || z > q[2 * n - 1] : z > q[1] || z < q[2 * n - 1]) return NaN;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (up ? q[2 * m + 1] <= z : q[2 * m + 1] >= z) lo = m;
+    else hi = m;
+  }
+  const a = q[2 * lo], b = q[2 * hi];
+  if (a > 1e29 || b > 1e29) return NaN;
+  const d = q[2 * hi + 1] - q[2 * lo + 1];
+  return d ? a + ((b - a) * (z - q[2 * lo + 1])) / d : a;
+}
+
+function paintFill(g: CanvasRenderingContext2D, w: number, h: number, view: View, curves: TrackCurve[], f: Fill) {
+  const side = (k: string) => (k === "left" ? () => 0 : k === "right" ? () => 1 : (() => {
+    const c = curves.find((x) => x.key === k);
+    return c ? (z: number) => xAt(c.series.points, z) : null;
+  })());
+  const A = side(f.a), B = side(f.b);
+  if (!A || !B) return;
+  g.fillStyle = f.color;
+  g.globalAlpha = 0.45;
+  for (let y = 0; y < h; y++) {
+    const z = view.top + ((y + 0.5) / h) * (view.bottom - view.top);
+    const a = Math.min(1, Math.max(0, A(z))), b = Math.min(1, Math.max(0, B(z)));
+    if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+    if ((f.when === "left" && a >= b) || (f.when === "right" && a <= b)) continue;
+    g.fillRect(Math.min(a, b) * w, y, Math.abs(a - b) * w, 1);
+  }
+  g.globalAlpha = 1;
 }
