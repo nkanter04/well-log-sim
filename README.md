@@ -42,7 +42,8 @@ Methods, limits and references are listed in the app under **Methods**.
 - `npm test` compares the solvers with closed-form or independent answers, and recovers the example well's known porosity, shale and saturation.
 - The layered-earth induction agrees with [empymod](https://github.com/emsig/empymod), an independent open-source solver, in dipping anisotropic layers from 20 kHz to 2 MHz.
 - DLIS and Excel readers are tested on files written by other libraries.
-- Pore-scale permeability matches the exact slit and duct solutions and published sphere-array drag.
+- Pore-scale permeability matches the exact slit and duct solutions and published sphere-array drag. The saturation exponent of generated sandstones settles near 2 to 2.5 at low saturation, the same at 96 and 128 voxels a side; steps finer than the voxels are flagged and not fitted.
+- The DLIS reader matches dlisio on 200 randomly structured made-up files. It has not yet been tried on a contractor file.
 - The live induction is an approximation meant for editing. Its 90-in curve overshoots by about 20 % next to beds about 40 ft thick. Use the layered-earth solution for final comparisons.
 - The simulated tools are generic, because the exact designs are private. Expect the right shape and trend, not a contractor's numbers.
 - Nuclear logs come from volumetric mixing and vertical response functions, not particle transport.

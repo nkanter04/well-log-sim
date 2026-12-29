@@ -18,6 +18,8 @@ const usePores = create<PS>((set) => ({
   file: null, res: null, from: "", tab: "image", show: "fluid", step: 12, cut: 0.5, cls: "", set: (p) => set(p),
 }));
 const ACROSS = 4;
+/** Voxels along a side for drainage and resistivity in a generated rock: about 24 per grain. */
+const FINE = 96;
 
 // The panel and the plot share one image object, which also marks which rock a result belongs to.
 interface Shown { image: Image3 | null; voxel: number; error: string }
@@ -40,7 +42,8 @@ export function PoresPanel() {
   const r = q.res && q.res.image === image && q.res.voxel === voxel ? q.res : null;
   const run = async () => {
     if (!image) return;
-    const v = await tryJob("Pore-scale simulation", "pores", { image, voxel, film: q.film });
+    const fine = q.file || q.n >= FINE ? undefined : makePack({ n: FINE, across: ACROSS, sorting: q.sorting, phi: q.phi, seed: q.seed });
+    const v = await tryJob("Pore-scale simulation", "pores", { image, voxel, film: q.film, fine });
     // Keep the image object, so a result is known to belong to what is on screen.
     if (v) q.set({ res: { ...v, image } });
   };
@@ -54,7 +57,7 @@ export function PoresPanel() {
     } catch (e) { s.setStatus(`Could not read ${x.name}: ${e instanceof Error ? e.message : e}`); }
   };
   const classes = s.model.classes ?? DEFAULT_CLASSES, cls = classes.find((c) => c.id === q.cls) ?? classes[0];
-  const goodM = r && Number.isFinite(r.m) && r.m > 1 && r.m < 5;
+  const goodM = r && Number.isFinite(r.m) && r.m > 1 && r.m < 5, goodN = r && r.nOk && r.n > 1 && r.n < 5;
   return (
     <>
       <Section title="Rock image" note={image ? `${image.n}³ voxels of ${sig(voxel)} µm` : undefined}>
@@ -73,7 +76,7 @@ export function PoresPanel() {
             <Grid>
               <NumField label="Grain diameter" unit="µm" value={q.grain} min={5} max={2000} onChange={(v) => q.set({ grain: v })} />
               <NumField label="Sorting" title="Standard deviation of the logarithm of grain diameter. 0 is one size, 0.5 is poorly sorted" value={q.sorting} min={0} max={0.6} step={0.05} onChange={(v) => q.set({ sorting: v })} />
-              <PickField label="Voxels along a side" value={String(q.n)} options={["32", "48", "64"]} onChange={(v) => q.set({ n: +v })} />
+              <PickField label="Voxels for flow" value={String(q.n)} options={["32", "48", "64"]} onChange={(v) => q.set({ n: +v })} />
               <div className="field"><span>Arrangement</span><button onClick={() => q.set({ seed: q.seed + 1 })}>Shuffle grains</button></div>
             </Grid>
           </>
@@ -93,7 +96,7 @@ export function PoresPanel() {
             <tr><td>Permeability</td><td>{r.perm > 0 ? `${sig(r.perm)} mD${r.converged ? "" : " (not settled)"}` : "0"}</td></tr>
             <tr><td>Formation factor</td><td>{Number.isFinite(r.F) ? sig(r.F) : "–"}</td></tr>
             <tr><td>Cementation exponent m</td><td>{f(r.m)}</td></tr>
-            <tr><td>Saturation exponent n</td><td>{f(r.n)}</td></tr>
+            <tr><td>Saturation exponent n</td><td>{f(r.n)}{r.nOk || !Number.isFinite(r.n) ? "" : " (not resolved)"}</td></tr>
             <tr><td>Grain surface per pore volume</td><td>{sig(r.sv)} 1/µm</td></tr>
           </tbody></table>
           {!r.phiConn && <p className="err">No pore path joins the two ends, so nothing flows.</p>}
@@ -101,12 +104,12 @@ export function PoresPanel() {
             <PickField label="Rock class" value={cls?.id} options={classes.map((c) => ({ id: c.id, name: c.name }))} onChange={(v) => q.set({ cls: v })} />
             <div className="field"><span>Put into the model</span><button disabled={!cls || !goodM} onClick={() => {
               s.checkpoint();
-              s.setModel({ ...s.model, classes: classes.map((c) => (c.id === cls.id ? { ...c, a: 1, m: +r.m.toFixed(2) } : c)) }, false);
-              s.setStatus(`${cls.name}: a 1 and m ${r.m.toFixed(2)}`);
-            }}>Use m</button></div>
+              s.setModel({ ...s.model, classes: classes.map((c) => (c.id === cls.id ? { ...c, a: 1, m: +r.m.toFixed(2), ...(goodN ? { n: +r.n.toFixed(2) } : {}) } : c)) }, false);
+              s.setStatus(`${cls.name}: a 1, m ${r.m.toFixed(2)}${goodN ? `, n ${r.n.toFixed(2)}` : ""}`);
+            }}>{goodN ? "Use m and n" : "Use m"}</button></div>
           </Grid>
-          <button className="link" onClick={() => download("pore_scale.csv", toCsv([["Porosity", r.phi], ["Connected porosity", r.phiConn], ["Permeability (mD)", r.perm], ["Formation factor", r.F], ["m", r.m], ["n", r.n], [], ["Throat radius (um)", "Capillary pressure (psi)", "Water saturation"], ...r.pc.map((c) => [c.r, pcOf(c.r, q.ift, q.angle), c.sw]), [], ["Water saturation", "Resistivity index"], ...r.ri.map((c) => [c.sw, c.ri])]), "text/csv")}>Save results</button>
-          <Hint>An image this small holds a few grains, so shuffle and repeat before trusting a number. Tighter rock needs a finer image. n reads high because voxels miss water in fine corners, so it is shown but not passed on.</Hint>
+          <button className="link" onClick={() => download("pore_scale.csv", toCsv([["Porosity", r.phi], ["Connected porosity", r.phiConn], ["Permeability (mD)", r.perm], ["Formation factor", r.F], ["m", r.m], ["n", r.n], [], ["Throat radius (um)", "Capillary pressure (psi)", "Water saturation"], ...r.pc.map((c) => [c.r, pcOf(c.r, q.ift, q.angle), c.sw]), [], ["Water saturation", "Resistivity index", "Resolved"], ...r.ri.map((c) => [c.sw, c.ri, c.ok ? "yes" : "no"])]), "text/csv")}>Save results</button>
+          <Hint>An image this small holds a few grains, so shuffle and repeat before trusting a number. {r.nOk ? "n is fitted to the drainage steps that the voxels resolve." : "Too few drainage steps are resolved to trust n, so only m can be passed on. A finer image helps."}</Hint>
         </Section>
       )}
       <Section title="Capillary pressure" open={false}>
@@ -191,7 +194,7 @@ export function PoresPlot() {
     <>
       <Tabs value={q.tab} onChange={(tab) => q.set({ tab })} options={[["image", "Image"], ["pc", "Capillary pressure"], ["ri", "Resistivity"]]} />
       {q.tab === "image" && <>
-        <Cube image={image} res={r} radius={at?.r ?? Infinity} show={r ? q.show : "fluid"} cut={q.cut} />
+        <Cube image={r && q.show === "fluid" ? r.grid : image} res={r} radius={at?.r ?? Infinity} show={r ? q.show : "fluid"} cut={q.cut} />
         <div className="pad"><div className="keys">
           <span><i style={{ background: "var(--grain)" }} />Grain</span>
           {r && q.show === "flow" ? <span><i style={{ background: `linear-gradient(90deg, ${ramp(0)}, ${ramp(1)})`, width: 42 }} />Slow to fast flow</span> : <><span><i style={{ background: "var(--s1)" }} />Water</span>{r && <span><i style={{ background: "var(--s2)" }} />Hydrocarbon</span>}</>}
@@ -212,8 +215,8 @@ export function PoresPlot() {
       {q.tab === "ri" && (!r || r.ri.length < 2 ? (r ? <div className="empty">Water loses its connection at the first drainage step. Add a water film or use a finer image.</div> : need) : (() => {
         const lo = Math.max(0.03, Math.min(...r.ri.map((c) => c.sw)) / 1.4), hi = Math.max(10, Math.max(...r.ri.map((c) => c.ri)) * 1.6), xs = [lo, 1];
         return <Plot name="resistivity_index" x={{ label: "Water saturation (v/v)", min: lo, max: 1, log: true }} y={{ label: "Resistivity index Rt/Ro", min: 1, max: hi, log: true }}
-          points={[{ name: "Simulated", x: r.ri.map((c) => c.sw), y: r.ri.map((c) => c.ri), color: css("--s1"), r: 4, label: (i) => `Sw ${f(r.ri[i].sw)}, index ${sig(r.ri[i].ri)}` }]}
-          lines={[{ name: `Fit, n = ${f(r.n)}`, x: xs, y: xs.map((x) => x ** -r.n), color: css("--s1"), width: 1.5 }, { name: "n = 2", x: xs, y: xs.map((x) => x ** -2), color: css("--text-dim"), dash: [5, 4] }]} />;
+          points={[true, false].map((ok) => ({ ok, p: r.ri.filter((c) => c.ok === ok) })).filter((g) => g.p.length).map(({ ok, p }) => ({ name: ok ? "Simulated" : "Finer than the voxels, not fitted", x: p.map((c) => c.sw), y: p.map((c) => c.ri), color: css(ok ? "--s1" : "--text-dim"), r: ok ? 4 : 3, label: (i: number) => `Sw ${f(p[i].sw)}, index ${sig(p[i].ri)}` }))}
+          lines={[...(Number.isFinite(r.n) ? [{ name: `Fit, n = ${f(r.n)}`, x: xs, y: xs.map((x) => x ** -r.n), color: css("--s1"), width: 1.5 }] : []), { name: "n = 2", x: xs, y: xs.map((x) => x ** -2), color: css("--text-dim"), dash: [5, 4] }]} />;
       })())}
     </>
   );

@@ -107,8 +107,8 @@ export const JOBS = {
     return monteCarlo(a.input, a.params, a.unc, a.zone, a.cut, a.runs, a.cosDev);
   },
   /** Flow, conduction and drainage in a small rock image. */
-  pores(a: { image: Image3; voxel: number; film: number }, progress: Progress) {
-    return analyzePores(a.image, a.voxel, progress, a.film);
+  pores(a: { image: Image3; voxel: number; film: number; fine?: Image3 }, progress: Progress) {
+    return analyzePores(a.image, a.voxel, progress, a.film, a.fine);
   },
   sonic(a: { rock: Parameters<typeof simulateWaveforms>[0]; sMax: number }, progress: Progress) {
     progress(0.05, "Waveforms");

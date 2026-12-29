@@ -66,7 +66,7 @@ class Cursor {
 }
 
 /** Sets of objects: channel, frame, parameter and origin tables. */
-function readSet(body: Uint8Array): { type: string; objects: Obj[] } {
+function readSet(body: Uint8Array): { type: string; repeat: boolean; objects: Obj[] } {
   const c = new Cursor(body);
   const d0 = c.u8();
   if (d0 >> 5 < 5) throw new Error("a table without a set header");
@@ -78,6 +78,7 @@ function readSet(body: Uint8Array): { type: string; objects: Obj[] } {
     if (d & 8) a.count = c.uvari();
     if (d & 4) a.code = c.u8();
     if (d & 2) a.units = c.ident();
+    if (d & 8 && !(d & 1)) a.value = a.value.slice(0, a.count);
     if (d & 1) a.value = Array.from({ length: a.count }, () => c.read(a.code));
     return a;
   };
@@ -98,11 +99,29 @@ function readSet(body: Uint8Array): { type: string; objects: Obj[] } {
     }
     objects.push(o);
   }
-  return { type, objects };
+  return { type, repeat: d0 >> 5 === 5, objects };
 }
 
-/** Logical records, joined from their segments. */
-function* records(b: Uint8Array): Generator<{ table: boolean; type: number; body: Uint8Array }> {
+/** Tape image files wrap every block in 12-byte marks: kind, previous mark, next mark (little-endian). */
+function withoutTapeMarks(b: Uint8Array): Uint8Array {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), next = (p: number) => v.getUint32(p + 8, true);
+  if (b.length < 96 || v.getUint32(0, true) !== 0 || v.getUint32(4, true) !== 0 || next(0) <= 12 || !/^V1\.\d\d/.test(LATIN.decode(b.subarray(16, 21)))) return b;
+  const parts: Uint8Array[] = [];
+  for (let p = 0; p + 12 <= b.length && v.getUint32(p, true) === 0; ) {
+    const q = next(p);
+    if (q <= p) break;
+    parts.push(b.subarray(p + 12, Math.min(q, b.length)));
+    p = q;
+  }
+  const out = new Uint8Array(parts.reduce((s, x) => s + x.length, 0));
+  let o = 0;
+  for (const x of parts) { out.set(x, o); o += x.length; }
+  return out;
+}
+
+/** Logical records, joined from their segments. Encrypted ones come without a body. */
+function* records(raw: Uint8Array): Generator<{ table: boolean; type: number; body: Uint8Array | null }> {
+  const b = withoutTapeMarks(raw);
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let p = 80;
   if (!/^\s*\d+\s*V1\.\d\d/.test(LATIN.decode(b.subarray(0, 9)))) {
@@ -129,7 +148,8 @@ function* records(b: Uint8Array): Generator<{ table: boolean; type: number; body
       let last = q + n - (at & 4 ? 2 : 0) - (at & 2 ? 2 : 0);
       if (at & 1) last -= b[last - 1];
       if (!(at & 0x40)) parts = [];
-      if (!(at & 0x10)) parts.push(b.subarray(q + 4, last));
+      if (at & 0x10) { if (!(at & 0x20)) yield { table: !!(at & 0x80), type, body: null }; }
+      else parts.push(b.subarray(q + 4, last));
       if (!(at & 0x20) && parts.length) {
         let body = parts[0];
         if (parts.length > 1) {
@@ -148,30 +168,36 @@ function* records(b: Uint8Array): Generator<{ table: boolean; type: number; body
 
 const first = (o: Obj | undefined, label: string) => o?.at.get(label)?.value[0];
 const text = (v: Val | undefined) => (v === undefined ? "" : typeof v === "object" ? v.id : String(v).trim());
+/** Values that stand for "no reading". */
+const isNull = (x: number) => x === -9999 || x === -999 || x === -9999.25 || Math.abs(x + 999.25) < 1e-3;
 /** Index unit to feet. */
 function toFeet(u: string): number {
-  const m = /^\s*([\d.]+)?\s*(\w+)/.exec(u);
-  const k = ({ m: 3.28084, meters: 3.28084, cm: 0.0328084, mm: 0.00328084, in: 1 / 12, ft: 1, f: 1, feet: 1 } as Record<string, number>)[m?.[2].toLowerCase() ?? ""];
-  return k ? k * (m?.[1] ? Number(m[1]) : 1) : NaN;
+  const m = /^\s*([\d.]+)?(?:\s*\/\s*([\d.]+))?\s*([a-z]+)\s*$/i.exec(u);
+  const k = ({ m: 3.28084, meter: 3.28084, meters: 3.28084, metre: 3.28084, metres: 3.28084, dm: 0.328084, cm: 0.0328084, mm: 0.00328084, in: 1 / 12, inch: 1 / 12, inches: 1 / 12, ft: 1, f: 1, foot: 1, feet: 1 } as Record<string, number>)[m?.[3].toLowerCase() ?? ""];
+  return k ? (k * Number(m?.[1] ?? 1)) / Number(m?.[2] ?? 1) : NaN;
 }
 
 export function readDlis(buf: ArrayBuffer): DlisFrame[] {
   interface Fr { o: Obj; ch: Array<{ o: Obj; code: number; n: number; data: number[] }>; ok: boolean }
   interface Logical { origin?: Obj; params: Obj[]; channels: Map<string, Obj>; frames: Map<string, Fr>; objs: Obj[] }
   const files: Logical[] = [];
-  let cur: Logical | null = null;
+  let cur: Logical | null = null, locked = false;
   const bind = (l: Logical) => {
     for (const o of l.objs.splice(0)) {
       const ch = (o.at.get("CHANNELS")?.value ?? []).map((n) => l.channels.get(key(n as ObName)));
       const list = ch.filter((c): c is Obj => !!c).map((c) => ({ o: c, code: Number(first(c, "REPRESENTATION-CODE") ?? 2), n: (c.at.get("DIMENSION")?.value ?? [1]).reduce<number>((a, x) => a * Number(x), 1), data: [] as number[] }));
-      l.frames.set(key(o.name), { o, ch: list, ok: list.length === ch.length && list.length > 0 });
+      l.frames.set(key(o.name), { o, ch: list, ok: list.length === ch.length && list.length > 0 && list.every((c) => c.code >= 1 && c.code <= 27 && c.n >= 0) });
     }
   };
   for (const r of records(new Uint8Array(buf))) {
+    if (!r.body) { locked ||= !r.table; continue; }
     if (r.table) {
       if (r.type === 0) files.push((cur = { params: [], channels: new Map(), frames: new Map(), objs: [] }));
       if (!cur || r.type > 5) continue;
-      const s = readSet(r.body);
+      let s: ReturnType<typeof readSet>;
+      // Curves cannot be read without the channel and frame tables; the rest is extra.
+      try { s = readSet(r.body); } catch (e) { if (r.type === 3 || r.type === 4) throw new Error("the file is damaged", { cause: e }); continue; }
+      if (s.repeat) continue; // an exact copy of an earlier table
       if (s.type === "ORIGIN") cur.origin ??= s.objects[0];
       else if (s.type === "PARAMETER") cur.params.push(...s.objects);
       else if (s.type === "CHANNEL") for (const o of s.objects) cur.channels.set(key(o.name), o);
@@ -212,14 +238,16 @@ export function readDlis(buf: ArrayBuffer): DlisFrame[] {
       const kind = text(first(fr.o, "INDEX-TYPE")).toUpperCase();
       const unit = text(first(fr.ch[0].o, "UNITS")) || spacing?.units || "";
       const ft = toFeet(unit);
-      if (!Number.isFinite(ft) || /TIME/.test(kind)) continue; // recorded against time
+      if (!Number.isFinite(ft) || /TIME|DRIFT/.test(kind)) continue; // not recorded against depth
+      // Without an index type the rows are only counted, unless the first channel is plainly a depth.
+      if (!kind && !/DEP|^INDEX$|^T?[MV]D$/i.test(fr.ch[0].o.name.id)) continue;
       const order = Uint32Array.from({ length: n }, (_, i) => i).filter((i) => Number.isFinite(fr.ch[0].data[i])).sort((a, b) => fr.ch[0].data[a] - fr.ch[0].data[b]);
       const used = new Set<string>();
       const curves: LasCurve[] = fr.ch.filter((c) => c.n === 1).map((c, i) => {
         let m = i ? c.o.name.id : "DEPT";
         for (let j = 2; used.has(m); j++) m = `${c.o.name.id}_${j}`;
         used.add(m);
-        const data = Float64Array.from(order, (j) => { const x = c.data[j]; return i === 0 ? x * ft : x === -999.25 || x === -9999 || Math.abs(x + 999.25) < 1e-3 ? NaN : x; });
+        const data = Float64Array.from(order, (j) => { const x = c.data[j]; return i === 0 ? x * ft : isNull(x) ? NaN : x; });
         return { mnemonic: m, unit: i ? text(first(c.o, "UNITS")) : "F", description: text(first(c.o, "LONG-NAME")), data };
       });
       if (curves.length < 2) continue;
@@ -227,7 +255,7 @@ export function readDlis(buf: ArrayBuffer): DlisFrame[] {
       out.push({ file: k + 1, name: fr.o.name.id, samples: d.length, top: d[0], base: d[d.length - 1], skipped: fr.ch.filter((c) => c.n > 1).map((c) => c.o.name.id), las: { version: [], well, params, other: "", curves, nullValue: -999.25, wrap: false } });
     }
   });
-  if (!out.length) throw new Error("no depth-indexed curves found in this DLIS file");
+  if (!out.length) throw new Error(locked && !files.some((l) => [...l.frames.values()].some((fr) => fr.ch[0]?.data.length)) ? "the curves in this DLIS file are encrypted" : "no depth-indexed curves found in this DLIS file");
   return out;
 }
 

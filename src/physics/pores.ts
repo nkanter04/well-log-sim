@@ -273,36 +273,45 @@ export function surface(m: Image3): number {
   return ((2 / 3) * s) / n ** 3;
 }
 
+/** ok = the throats of this step are wide enough for the voxels to show the water left beside them. */
+export interface RiPoint { sw: number; ri: number; ok: boolean }
+/** Smallest throat radius, in voxels, whose resistivity settles when the image is refined. */
+export const RESOLVED = 1.5;
+
 export interface PoreResult {
   image: Image3; voxel: number;
   phi: number; phiConn: number; /** mD */ perm: number; converged: boolean; F: number; m: number; /** 1/µm of pore volume */ sv: number;
-  pc: Array<{ /** µm */ r: number; sw: number }>; ri: Array<{ sw: number; ri: number }>; n: number;
+  pc: Array<{ /** µm */ r: number; sw: number }>; ri: RiPoint[]; n: number; /** Enough resolved steps to trust n. */ nOk: boolean;
+  /** Image used for drainage and resistivity; filled belongs to it. */ grid: Image3;
   filled: Float32Array; speed: Float32Array;
 }
 /**
  * Everything for one image. voxel = edge length and film = thickness of the water left
- * on grain surfaces after drainage, both in µm.
+ * on grain surfaces after drainage, both in µm. fine = the same rock on more voxels, used
+ * for drainage and resistivity, which need finer detail than flow does.
  */
-export function analyzePores(image: Image3, voxel: number, progress: Progress = () => {}, film = 0): PoreResult {
-  const N = image.pore.length, conn = connected(image), count = (a: Uint8Array) => a.reduce((s, v) => s + v, 0);
-  const phi = count(image.pore) / N, phiConn = count(conn) / N;
-  const blank = { image, voxel, phi, phiConn, sv: surface(image) / Math.max(phi, 1e-9) / voxel, filled: new Float32Array(N), speed: new Float32Array(N), pc: [], ri: [], n: NaN };
+export function analyzePores(image: Image3, voxel: number, progress: Progress = () => {}, film = 0, fine?: Image3): PoreResult {
+  const grid = fine ?? image, N = grid.pore.length, conn = connected(grid), count = (a: Uint8Array) => a.reduce((s, v) => s + v, 0);
+  const flowing = fine ? connected(image) : conn, side = (voxel * image.n) / grid.n;
+  const phi = count(grid.pore) / N, phiConn = count(conn) / N;
+  const blank = { image, grid, voxel, phi, phiConn, sv: surface(grid) / Math.max(phi, 1e-9) / side, filled: new Float32Array(N), speed: new Float32Array(image.pore.length), pc: [], ri: [], n: NaN, nOk: false };
   if (!phiConn) return { ...blank, perm: 0, converged: true, F: Infinity, m: NaN };
   progress(0.02, "Formation factor");
-  const cond = conductivity(image, conn, (f) => progress(0.02 + 0.08 * f, "Formation factor"));
-  const d = drainage(image, conn, 24, (f) => progress(0.1 + 0.15 * f, "Drainage"));
+  const cond = conductivity(grid, conn, (f) => progress(0.02 + 0.08 * f, "Formation factor"));
+  const d = drainage(grid, conn, 24, (f) => progress(0.1 + 0.15 * f, "Drainage"));
   // Resistivity index at a few saturations while brine still connects both ends.
-  const ri: PoreResult["ri"] = [{ sw: 1, ri: 1 }];
+  const ri: PoreResult["ri"] = [{ sw: 1, ri: 1, ok: true }];
   const stages = d.curve.filter((c, i, a) => c.sw < 0.995 && c.sw > 0.05 && (i === 0 || a[i - 1].sw - c.sw > 0.01));
-  const picked = stages.length > 8 ? Array.from({ length: 8 }, (_, i) => stages[Math.round((i * (stages.length - 1)) / 7)]) : stages;
+  const spread = (a: DrainStep[], most: number) => (a.length > most ? Array.from({ length: most }, (_, i) => a[Math.round((i * (a.length - 1)) / (most - 1))]) : a);
+  const picked = [...spread(stages.filter((c) => c.r >= RESOLVED), 8), ...spread(stages.filter((c) => c.r < RESOLVED), 2)];
   // Drained voxels beside a grain keep their film, as a share of the voxel.
-  const n1 = image.n, share = Math.min(1, Math.max(0, film / voxel)), touch = new Uint8Array(N);
+  const n1 = grid.n, share = Math.min(1, Math.max(0, film / side)), touch = new Uint8Array(N);
   if (share) for (let k = 0; k < N; k++) if (conn[k]) {
     const x = k % n1, y = Math.floor(k / n1) % n1, z = Math.floor(k / (n1 * n1));
-    const wall = (q: number, edge: boolean) => !edge && !image.pore[q];
+    const wall = (q: number, edge: boolean) => !edge && !grid.pore[q];
     if (wall(k - 1, x === 0) || wall(k + 1, x === n1 - 1) || wall(k - n1, y === 0) || wall(k + n1, y === n1 - 1) || wall(k - n1 * n1, z === 0) || wall(k + n1 * n1, z === n1 - 1)) touch[k] = 1;
   }
-  const total = count(image.pore);
+  const total = count(grid.pore);
   for (const [i, c] of picked.entries()) {
     let kept = 0;
     const s = Float64Array.from(conn, (v, k) => {
@@ -311,17 +320,18 @@ export function analyzePores(image: Image3, voxel: number, progress: Progress = 
       kept += touch[k] * share;
       return touch[k] * share;
     });
-    const g = share ? conductivity(image, s, undefined, 1e-4) : conductivity(image, connected(image, Uint8Array.from(s)), undefined, 1e-4);
-    if (g > 1e-6) ri.push({ sw: c.sw + kept / total, ri: cond / g });
+    const g = share ? conductivity(grid, s, undefined, 1e-4) : conductivity(grid, connected(grid, Uint8Array.from(s)), undefined, 1e-4);
+    if (g > 1e-6) ri.push({ sw: c.sw + kept / total, ri: cond / g, ok: c.r >= RESOLVED });
     progress(0.25 + (0.15 * (i + 1)) / picked.length, "Resistivity index");
   }
-  // Slope through (1, 1) on log axes.
+  // Slope through (1, 1) on log axes, from the resolved steps.
   let sxy = 0, sxx = 0;
-  for (const q of ri) if (q.sw < 1) { sxy += Math.log(q.sw) * Math.log(q.ri); sxx += Math.log(q.sw) ** 2; }
-  const flow = permeability(image, conn, (f, note) => progress(0.4 + 0.6 * f, `Flow, ${note}`));
+  const used = ri.filter((q) => q.ok && q.sw < 1);
+  for (const q of used) { sxy += Math.log(q.sw) * Math.log(q.ri); sxx += Math.log(q.sw) ** 2; }
+  const flow = permeability(image, flowing, (f, note) => progress(0.4 + 0.6 * f, `Flow, ${note}`));
   return {
     ...blank, F: 1 / cond, m: Math.log(cond) / Math.log(phi), perm: (flow.k * voxel * voxel) / 9.869233e-4, converged: flow.converged,
-    pc: d.curve.map((c) => ({ r: c.r * voxel, sw: c.sw })), ri, n: sxx > 0 ? -sxy / sxx : NaN, filled: d.filled, speed: flow.speed,
+    pc: d.curve.map((c) => ({ r: c.r * side, sw: c.sw })), ri, n: sxx > 0 ? -sxy / sxx : NaN, nOk: used.length >= 3 && used.some((q) => q.sw < 0.5), filled: d.filled, speed: flow.speed,
   };
 }
 /** Capillary pressure (psi) for a throat radius in µm, interfacial tension in mN/m and contact angle in degrees. */
