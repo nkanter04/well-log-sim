@@ -19,10 +19,10 @@ export function HelpPanel() {
       </Section>
       <Section title="Shale, porosity and saturation" open={false}>
         <T rows={[
-          ["Shale volume", "Gamma-ray index with linear, Larionov, Clavier or Stieber transforms. Or neutron-density separation. Or horizontal and vertical resistivity."],
-          ["Porosity", "Shale-corrected density and neutron, averaged as root mean square. The hydrocarbon correction repeats porosity and saturation until both settle."],
+          ["Shale volume", "Gamma-ray index with linear, Larionov, Clavier or Stieber transforms. Or neutron-density separation. Or horizontal and vertical resistivity, with a shale value for each direction."],
+          ["Porosity", "Shale-corrected density and neutron, averaged as root mean square. The hydrocarbon correction repeats porosity and saturation until both settle, and corrects density for fluid density and neutron for hydrogen content and excavation."],
           ["Archie", "Clean rock, or water salty enough to hide the shale."],
-          ["Laminated", "Horizontal resistivity is shale and sandstone in parallel. Archie then applies to the sandstone alone. It has no answer when measured resistivity is above shale resistivity divided by shale volume, because the shale layers alone would conduct more than that."],
+          ["Laminated", "Horizontal resistivity is shale and sandstone in parallel. Archie then applies to the sandstone alone. It has no answer when measured resistivity is above shale resistivity divided by shale volume, because the shale layers alone would conduct more than that. Such samples stay blank and are counted under No Sw, or can use Archie on the log resistivity as an upper limit of Sw."],
           ["Dispersed or mixed", "Simandoux, Indonesia, Juhasz, dual water and Waxman-Smits. Each needs its own shale values."],
           ["Effective and total", "Results give the shale-free part of bulk volume (PHIE, SW) and total values with bound water (PHIT, SWT). Compare core with the matching pair."],
           ["Shale beds", "Saturation is set to 1 where shale is above 90 % or shale-free porosity is below 1 %. The logs cannot resolve it there."],
@@ -35,7 +35,7 @@ export function HelpPanel() {
           ["Accurate induction", "Full layered-earth solution for coils in dipping, anisotropic beds. No borehole or invasion."],
           ["Laterolog", "Two-dimensional finite-difference solution with borehole and invasion, for a generic dual tool."],
           ["LWD propagation", "Phase and attenuation resistivity in layered, dipping, anisotropic beds."],
-          ["Nuclear", "Density, neutron, photoelectric, gamma ray and capture cross section from the rock makeup, smoothed by each tool's vertical response. Not a particle transport simulation, so neutron matrix, gas and shale effects are approximations."],
+          ["Nuclear", "Density, neutron, photoelectric, gamma ray and capture cross section from the rock makeup, smoothed by each tool's vertical response. Not a particle transport simulation, so neutron matrix, gas and shale effects are approximations. Clean sandstone follows the published limestone-to-sandstone chart. A simulator that leaves this matrix effect out reads about 0.05 higher in clean wet sandstone and gives a joint inversion less shale."],
           ["NMR", "Clay, capillary and free-fluid peaks, with hydrocarbon relaxing at its bulk rate. Water-wet rock."],
           ["Sonic", "Monopole waveforms in a fluid-filled hole without a tool, then slowness-time coherence."],
           ["Invasion", "One-dimensional radial two-phase flow with salt mixing. No gravity and a fixed filtrate rate."],
@@ -57,7 +57,7 @@ export function HelpPanel() {
           ["Classes", "Best split of log pore-throat radius, flow zone indicator or reservoir quality index."],
           ["Prediction", "Random forest from logs, tested on whole core intervals that were left out."],
           ["Saturation-height", "Leverett J with Sw = Swirr + a·J^b for each class."],
-          ["Contacts", "Straight-line fits to pressure against true vertical depth. Density is gradient ÷ 0.433."],
+          ["Contacts", "Straight-line fits to pressure against true vertical depth. Density is gradient ÷ 0.433. A single water depth uses the water density set under Interpret."],
           ["Buildup", "Horner for radial flow, spherical time for probes, with the logarithmic derivative."],
         ]} />
       </Section>

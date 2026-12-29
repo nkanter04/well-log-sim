@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { useStore, type State } from "../../model/store";
 import { readPressures } from "../../model/imports";
 import { tvdOf } from "../../model/interp";
-import { contact, derivative, gradientDensity, horner, lineFit, pressure, sphericalBuildup, type LineFit, type TestRock } from "../../petro/welltest";
+import { assumedLine, contact, derivative, gradientDensity, horner, lineFit, pressure, sphericalBuildup, type LineFit, type TestRock } from "../../petro/welltest";
 import type { PressurePoint } from "../../model/well";
 import { download, f, Grid, Hint, Num, NumField, loadTable, Pick, PickField, Section, sig, Tabs, toCsv } from "../kit";
 import { Plot, span } from "../Plot";
@@ -16,9 +16,12 @@ function fits(s: State) {
     const q = pts(k);
     return new Set(q.map((x) => x.z)).size > 1 ? lineFit(q.map((x) => x.z), q.map((x) => x.p)) : null;
   };
-  const hc = go("hc"), water = go("water");
-  const c = hc && water && Math.abs(hc.slope - water.slope) > 1e-4 ? contact(hc, water) : null;
-  return { hc, water, c };
+  const gas = go("gas"), hc = go("hc"), w = pts("water");
+  // One water depth fixes a line only together with a density, so the one set in Interpret is used.
+  const assumed = w.length > 0 && !go("water");
+  const water = assumed ? assumedLine(w.map((x) => x.z), w.map((x) => x.p), s.interp.base.rhow) : go("water");
+  const meet = (a: LineFit | null, b: LineFit | null) => (a && b && Math.abs(a.slope - b.slope) > 1e-4 ? contact(a, b) : null);
+  return { gas, hc, water, assumed, goc: meet(gas, hc), c: meet(hc ?? gas, water) };
 }
 
 export function TestingPanel() {
@@ -32,7 +35,7 @@ export function TestingPanel() {
   );
 }
 function Gradients({ s }: { s: State }) {
-  const { hc, water, c } = fits(s);
+  const { gas, hc, water, assumed, goc, c } = fits(s);
   const up = (i: number, p: Partial<PressurePoint>) => s.patch({ pressures: s.pressures.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const load = async () => {
     const v = await loadTable("formation pressures", readPressures, (x) => x.length);
@@ -46,14 +49,16 @@ function Gradients({ s }: { s: State }) {
         {s.pressures.length > 0 && <div className="scroll"><table className="tbl"><thead><tr><th>Depth (ft)</th><th>Pressure (psi)</th><th>Fluid</th><th /></tr></thead><tbody>
           {s.pressures.map((p, i) => <tr key={i} className={p.fluid === "skip" ? "off" : ""}>
             <td><Num value={p.depth} digits={8} label="Depth" onChange={(v) => up(i, { depth: v })} /></td><td><Num value={p.p} digits={8} label="Pressure" onChange={(v) => up(i, { p: v })} /></td>
-            <td><Pick label="Fluid" value={p.fluid} options={[{ id: "hc", name: "Hydrocarbon" }, { id: "water", name: "Water" }, { id: "skip", name: "Leave out" }]} onChange={(v) => up(i, { fluid: v as "hc" })} /></td>
+            <td><Pick label="Fluid" value={p.fluid} options={[{ id: "gas", name: "Gas cap" }, { id: "hc", name: "Hydrocarbon" }, { id: "water", name: "Water" }, { id: "skip", name: "Leave out" }]} onChange={(v) => up(i, { fluid: v as "hc" })} /></td>
             <td><button className="link" title="Remove" onClick={() => s.patch({ pressures: s.pressures.filter((_, j) => j !== i) })}>×</button></td></tr>)}
         </tbody></table></div>}
-        <Hint>Mark each point as hydrocarbon or water. Leave out supercharged or tight tests, which read too high.</Hint>
+        <Hint>Mark each point as hydrocarbon or water. Use Gas cap only where gas lies on oil, and mark the oil as hydrocarbon. Leave out supercharged or tight tests, which read too high.</Hint>
       </Section>
-      {(hc || water) && (
+      {(gas || hc || water) && (
         <Section title="Results">
-          <table className="tbl"><thead><tr><th>Line</th><th>psi/ft</th><th>g/cc</th><th>R²</th><th>Points</th></tr></thead><tbody>{row("Hydrocarbon", hc)}{row("Water", water)}</tbody></table>
+          <table className="tbl"><thead><tr><th>Line</th><th>psi/ft</th><th>g/cc</th><th>R²</th><th>Points</th></tr></thead><tbody>{row("Gas cap", gas)}{row("Hydrocarbon", hc)}{row(assumed ? "Water (assumed density)" : "Water", water)}</tbody></table>
+          {goc && <p>Gas-oil contact at <b>{f(goc.depth, 1)} ft {s.survey ? "TVD" : ""}</b>, {f(goc.pressure, 1)} psi.</p>}
+          {assumed && <Hint>Water was measured at one depth only, so its line uses the water density from Interpret, {f(s.interp.base.rhow, 3)} g/cc. Set that density first: the contact depends on it.</Hint>}
           {c && <p>Free-water level at <b>{f(c.depth, 1)} ft {s.survey ? "TVD" : ""}</b>, {f(c.pressure, 1)} psi.</p>}
           {hc && hc.slope > 0 && <button className="full" onClick={() => { const r = +gradientDensity(hc.slope).toFixed(3); s.setParams(null, { rhoh: r }); s.setStatus(`Hydrocarbon density ${r} g/cc is now used in the interpretation`); }}>Use hydrocarbon density in the interpretation</button>}
           <Hint>{s.survey ? "Gradients use true vertical depth from the survey." : "With no survey, the well is taken as vertical. In a deviated well that makes every density too low."} The free-water level is where the lines meet, which can be below the lowest hydrocarbon seen on logs.</Hint>
@@ -104,14 +109,14 @@ export function TestingPlot() {
   const q = useTest();
   if (q.tab === "grad") {
     if (!s.pressures.length) return <div className="empty">Load or type formation pressures to find fluid densities and the free-water level.</div>;
-    const { hc, water, c } = fits(s);
+    const { gas, hc, water, goc, c } = fits(s);
     const z = s.pressures.map((p) => tvdOf(s.survey, p.depth)), all = [...z, ...(c && Math.abs(c.depth - z[0]) < 3000 ? [c.depth] : [])];
     const [a, b] = span(all), [p0, p1] = span([...s.pressures.map((p) => p.p), ...(c && all.length > z.length ? [c.pressure] : [])]);
     const g = (k: string, color: string, name: string) => { const d = s.pressures.map((p, i) => ({ p, z: z[i] })).filter((x) => x.p.fluid === k); return { x: d.map((x) => x.p.p), y: d.map((x) => x.z), depth: d.map((x) => x.p.depth), color, name, r: 4 }; };
     const line = (l: LineFit | null, color: string) => (l ? [{ x: [l.intercept + l.slope * a, l.intercept + l.slope * b], y: [a, b], color, width: 2 }] : []);
     return <Plot name="Pressure-depth" x={{ label: "Pressure (psi)", min: p0, max: p1 }} y={{ label: s.survey ? "True vertical depth (ft)" : "Depth (ft)", min: b, max: a }}
-      points={[g("hc", "#f47230", `Hydrocarbon${hc ? `, ${f(gradientDensity(hc.slope), 2)} g/cc` : ""}`), g("water", "#257de0", `Water${water ? `, ${f(gradientDensity(water.slope), 2)} g/cc` : ""}`), g("skip", "#9ca3af", "Left out")].filter((x) => x.x.length)}
-      lines={[...line(hc, "#f47230"), ...line(water, "#257de0"), ...(c ? [{ x: [p0, p1], y: [c.depth, c.depth], dash: [4, 3], tag: `Free water ${f(c.depth, 1)} ft` }] : [])]} />;
+      points={[g("gas", "#dc2626", `Gas cap${gas ? `, ${f(gradientDensity(gas.slope), 2)} g/cc` : ""}`), g("hc", "#f47230", `Hydrocarbon${hc ? `, ${f(gradientDensity(hc.slope), 2)} g/cc` : ""}`), g("water", "#257de0", `Water${water ? `, ${f(gradientDensity(water.slope), 2)} g/cc` : ""}`), g("skip", "#9ca3af", "Left out")].filter((x) => x.x.length)}
+      lines={[...line(gas, "#dc2626"), ...(goc ? [{ x: [p0, p1], y: [goc.depth, goc.depth], dash: [4, 3], tag: `Gas-oil ${f(goc.depth, 1)} ft` }] : []), ...line(hc, "#f47230"), ...line(water, "#257de0"), ...(c ? [{ x: [p0, p1], y: [c.depth, c.depth], dash: [4, 3], tag: `Free water ${f(c.depth, 1)} ft` }] : [])]} />;
   }
   const r = buildup(q);
   const X = r.dt.map((d) => (q.mode === "radial" ? Math.log10((q.tp + d) / d) : 1 / Math.sqrt(d) - 1 / Math.sqrt(q.tp + d)));

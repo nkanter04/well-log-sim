@@ -100,6 +100,12 @@ export function derivative(t: number[], dp: number[], L = 0.15): number[] {
 
 /** Fluid density (g/cc) from a pressure gradient over true vertical depth (psi/ft). */
 export const gradientDensity = (g: number) => g / 0.433;
+/** Line of known density through the mean of a few points, when they cannot give a slope. */
+export function assumedLine(z: number[], p: number[], rho: number): LineFit {
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const slope = 0.433 * rho;
+  return { slope, intercept: mean(p) - slope * mean(z), r2: NaN, n: z.length };
+}
 /** Depth and pressure where two gradient lines cross. */
 export function contact(a: LineFit, b: LineFit) {
   const z = (b.intercept - a.intercept) / (a.slope - b.slope);

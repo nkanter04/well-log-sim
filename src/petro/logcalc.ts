@@ -1,6 +1,6 @@
 // Conventional log calculations on arrays. NaN marks missing data throughout.
-import { arps, formationTemp } from "./fluids";
-import { phiFromNeutron, convertNeutron, type Matrix } from "./materials";
+import { arps, formationTemp, hiHydrocarbon } from "./fluids";
+import { neutronExcavation, phiFromNeutron, convertNeutron, type Matrix } from "./materials";
 import { DEFAULT_SW, laminatedFromRhRv, solveSw, swTotal, type SwModel, type SwParams } from "./saturation";
 
 export type Arr = Float64Array;
@@ -73,6 +73,8 @@ export interface InterpretParams {
   /** Flushed-zone water saturation as Sw to this power when iterating (1 = no flushing). */
   sxoExp: number;
   model: SwModel;
+  /** Where laminated shale alone conducts more than the log: leave Sw blank, or use Archie on the log resistivity. */
+  noAnswer?: "blank" | "archie";
   sw: SwParams;
   /** Temperature for which sw.rw is given (°F), and gradient for correcting it. */
   rwTempF: number;
@@ -103,16 +105,28 @@ export interface InterpretOutput {
   perm: Arr;
   rwa: Arr;
   hpv: Arr;
+  /** 1 where the laminated model has no solution, 0 elsewhere. */
+  swLimit: Arr;
 }
 
+/** Residual hydrocarbon in the zone the porosity tools read, from the previous pass. */
+interface Flushed { sxo: number; phie: number }
+
 /** Porosity of the shale-free part from one sample. Exported for the crossplots. */
-function porosityAt(p: InterpretParams, rhob: number, nls: number, dt: number, csh: number, rhof: number): number {
+function porosityAt(p: InterpretParams, rhob: number, nls: number, dt: number, csh: number, z?: Flushed): number {
+  const rhof = z ? z.sxo * p.rhow + (1 - z.sxo) * p.rhoh : p.rhow;
   const pd = phiDensity(rhob, p.rhoma, rhof);
   const pdSh = phiDensity(p.rhobSh, p.rhoma, rhof);
   const pn = phiFromNeutron(nls, p.matrix);
   const pnSh = phiFromNeutron(p.nphiSh, p.matrix);
   const d = pd - csh * pdSh; // bulk-volume effective porosity
-  const n = pn - csh * pnSh;
+  let n = pn - csh * pnSh;
+  if (z) {
+    // Hydrocarbon holds less hydrogen than water and leaves fewer grains to slow neutrons.
+    const h = z.sxo + (1 - z.sxo) * hiHydrocarbon(p.rhoh);
+    const phit = z.phie + csh * p.sw.phish;
+    if (phit > 0) n = (n + neutronExcavation(phit, (z.phie * h + csh * p.sw.phish) / phit, p.rhoma)) / h;
+  }
   switch (p.porosity) {
     case "density": return d;
     case "neutron": return n;
@@ -124,10 +138,19 @@ function porosityAt(p: InterpretParams, rhob: number, nls: number, dt: number, c
   }
 }
 
+/** The shale layers alone would conduct at least as much as the log reads. */
+const noLaminatedAnswer = (p: InterpretParams, phie: number, csh: number, rt: number) => p.model === "laminated" && phie >= 0.01 && csh <= 0.9 && csh * rt >= p.sw.rsh;
+/** Saturation, with the chosen fallback where the laminated model has no solution. */
+function satAt(p: InterpretParams, phie: number, csh: number, rt: number, sp: SwParams): number {
+  // Rsh ≤ Csh·Rt means the sandstone is more resistive than the log, so this Sw is an upper limit.
+  if (p.noAnswer === "archie" && noLaminatedAnswer(p, phie, csh, rt)) return solveSw("archie", { phie: phie / (1 - csh), csh: 0 }, rt, sp);
+  return solveSw(p.model, { phie, csh }, rt, sp);
+}
+
 export function interpret(inp: InterpretInput, p: InterpretParams): InterpretOutput {
   const n = inp.depth.length;
   const mk = () => new Float64Array(n).fill(NaN);
-  const o: InterpretOutput = { csh: mk(), phie: mk(), phit: mk(), sw: mk(), swt: mk(), bvw: mk(), perm: mk(), rwa: mk(), hpv: mk() };
+  const o: InterpretOutput = { csh: mk(), phie: mk(), phit: mk(), sw: mk(), swt: mk(), bvw: mk(), perm: mk(), rwa: mk(), hpv: mk(), swLimit: mk() };
   const at = (a: Arr | undefined, i: number) => (a ? a[i] : NaN);
   const pdSh1 = phiDensity(p.rhobSh, p.rhoma, 1);
   const pnSh = phiFromNeutron(p.nphiSh, p.matrix);
@@ -145,7 +168,7 @@ export function interpret(inp: InterpretInput, p: InterpretParams): InterpretOut
       case "nd": csh = cNd; break;
       case "min": csh = Number.isFinite(cNd) && Number.isFinite(cGr) ? Math.min(cNd, cGr) : Number.isFinite(cGr) ? cGr : cNd; break;
       case "input": csh = clip(at(inp.cshIn, i), 0, 1); break;
-      case "rhrv": csh = clip(laminatedFromRhRv(rt, at(inp.rv, i), p.sw.rsh).csh, 0, 1); break;
+      case "rhrv": csh = clip(laminatedFromRhRv(rt, at(inp.rv, i), p.sw.rsh, p.sw.rshv, Number.isFinite(cGr) ? cGr : cNd).csh, 0, 1); break;
       default: csh = cGr;
     }
     if (!Number.isFinite(csh)) continue;
@@ -153,21 +176,22 @@ export function interpret(inp: InterpretInput, p: InterpretParams): InterpretOut
     const rw = p.tempCorrect ? arps(p.sw.rw, p.rwTempF, formationTemp(inp.depth[i], p.surfF, p.gradF)) : p.sw.rw;
     const sp: SwParams = { ...p.sw, rw };
     const pMax = 0.5 * (1 - csh);
-    let phie = clip(porosityAt(p, rhob, nls, dt, csh, p.rhow), 0, pMax);
-    let sw = solveSw(p.model, { phie, csh }, rt, sp);
+    let phie = clip(porosityAt(p, rhob, nls, dt, csh), 0, pMax);
+    let sw = satAt(p, phie, csh, rt, sp);
     if (p.iterate) {
       for (let it = 0; it < 8 && Number.isFinite(sw); it++) {
         const sxo = Math.pow(clip(sw, 0.01, 1), p.sxoExp);
-        const next = clip(porosityAt(p, rhob, nls, dt, csh, sxo * p.rhow + (1 - sxo) * p.rhoh), 0, pMax);
+        const next = clip(porosityAt(p, rhob, nls, dt, csh, { sxo, phie }), 0, pMax);
         const done = Math.abs(next - phie) < 1e-5;
         phie = next;
-        sw = solveSw(p.model, { phie, csh }, rt, sp);
+        sw = satAt(p, phie, csh, rt, sp);
         if (done) break;
       }
     }
     if (!Number.isFinite(phie)) continue;
     o.phie[i] = phie;
     o.phit[i] = phie + csh * p.sw.phish;
+    o.swLimit[i] = noLaminatedAnswer(p, phie, csh, rt) ? 1 : 0;
     // Without shale-free pore space the logs say nothing about saturation.
     if (phie < 0.01 || csh > 0.9) sw = 1;
     if (Number.isFinite(sw)) {
@@ -199,11 +223,13 @@ export interface PaySummary {
   hpt: number;
   /** Hydrocarbon pore thickness over the whole interval, no cutoffs (ft). */
   hptAll: number;
+  /** Net rock with no saturation. It adds nothing to pay or hydrocarbon thickness (ft). */
+  unknown: number;
 }
 
 /** Net and pay sums. `cosDev` converts measured to vertical thickness. */
 export function paySummary(depth: Arr, o: Pick<InterpretOutput, "csh" | "phie" | "sw">, top: number, base: number, c: Cutoffs, cosDev = 1): PaySummary {
-  let gross = 0, net = 0, pay = 0, sp = 0, sw = 0, sc = 0, hpt = 0, hptAll = 0;
+  let gross = 0, net = 0, pay = 0, sp = 0, sw = 0, sc = 0, hpt = 0, hptAll = 0, unknown = 0;
   const n = depth.length;
   for (let i = 0; i < n; i++) {
     // Each sample owns the interval halfway to its neighbours, cut at the zone limits.
@@ -218,6 +244,7 @@ export function paySummary(depth: Arr, o: Pick<InterpretOutput, "csh" | "phie" |
     if (Number.isFinite(s)) hptAll += phi * (1 - s) * dz;
     if (o.csh[i] > c.csh || phi < c.phi) continue;
     net += dz;
+    if (!Number.isFinite(s)) unknown += dz;
     if (!(s <= c.sw)) continue;
     pay += dz;
     sp += phi * dz;
@@ -225,7 +252,7 @@ export function paySummary(depth: Arr, o: Pick<InterpretOutput, "csh" | "phie" |
     sc += o.csh[i] * dz;
     hpt += phi * (1 - s) * dz;
   }
-  return { gross, net, pay, ntg: gross > 0 ? net / gross : 0, phi: pay > 0 ? sp / pay : NaN, sw: sp > 0 ? sw / sp : NaN, csh: pay > 0 ? sc / pay : NaN, hpt, hptAll };
+  return { gross, net, pay, ntg: gross > 0 ? net / gross : 0, phi: pay > 0 ? sp / pay : NaN, sw: sp > 0 ? sw / sp : NaN, csh: pay > 0 ? sc / pay : NaN, hpt, hptAll, unknown };
 }
 
 export function quantile(sorted: ArrayLike<number>, q: number): number {

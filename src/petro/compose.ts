@@ -3,7 +3,7 @@
 // tool responds to, for both the virgin and the flushed zone.
 import { brine, brineNuclear, arps, hcNuclear, hiBrine, hiHydrocarbon, hydrocarbon, rwFromSalinity } from "./fluids";
 import { gassmann, hill, krief, slowness, wood } from "./elastic";
-import { logDensity, MINERAL, mineralNuclear, neutronFromPhi, normalize, type Mix } from "./materials";
+import { logDensity, MINERAL, mineralNuclear, neutronExcavation, neutronFromPhi, normalize, type Mix } from "./materials";
 import { conductivity, conductivityV, DEFAULT_SW, swTotal, totalPhi, type SwModel, type SwParams } from "./saturation";
 
 export type ShaleStructure = "laminated" | "dispersed" | "structural";
@@ -172,7 +172,7 @@ export function rockProps(c: Composition, k: RockClass, env: Environment): RockP
     }
     nphi += clayN;
     const swh = v.phit > 0 ? Math.min(1, h / v.phit) : 1;
-    nphi -= (rhoMa / 2.65) ** 2 * (2 * v.phit * v.phit * swh + 0.04 * v.phit) * (1 - swh);
+    nphi -= neutronExcavation(v.phit, swh, rhoMa);
     // Resistivity.
     const p = swParams(k, env, c.phish, rwFromSalinity(ppm, env.tempF));
     const rock = { phie: v.phie, csh: v.csh };

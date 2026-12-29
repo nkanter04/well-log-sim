@@ -114,6 +114,8 @@ export function InterpretPanel() {
       <Section title="3. Water saturation">
         <PickField label="Model" value={p.model} options={SW_MODELS} onChange={(v) => up({ model: v as "archie" })} />
         <Hint>{SW_MODELS.find((m) => m.id === p.model)?.use}.</Hint>
+        {lam && <PickField label="Where shale alone conducts more than the log" value={p.noAnswer ?? "blank"} options={[{ id: "blank", name: "Leave Sw blank" }, { id: "archie", name: "Archie on the log resistivity" }]} onChange={(v) => up({ noAnswer: v as "blank" })} />}
+        {lam && p.noAnswer === "archie" && <Hint>There the laminated model has no answer. Archie on the log resistivity gives an upper limit of Sw, so hydrocarbon is not overstated by it. The SW_LIMIT curve marks these samples. Check the shale values first.</Hint>}
         <Grid cols={3}>
           <NumField label="a" value={p.sw.a} min={0.1} onChange={(v) => sw({ a: v })} />
           <NumField label="m" value={p.sw.m} min={1} max={4} onChange={(v) => sw({ m: v })} />
@@ -183,10 +185,11 @@ function PaySection() {
           <NumField label="Porosity above" value={c.phi} min={0} max={1} onChange={(v) => cut({ phi: v })} />
           <NumField label="Sw below" value={c.sw} min={0} max={1} onChange={(v) => cut({ sw: v })} />
         </Grid>
-        <div className="scroll"><table className="tbl"><thead><tr><th>Zone</th><th>Gross</th><th>Net</th><th>Pay</th><th>φ</th><th>Sw</th><th title="Hydrocarbon pore thickness over the pay">HC ft</th><th title="Hydrocarbon pore thickness with no cutoffs">HC ft, all</th></tr></thead><tbody>
-          {rows.map((r) => <tr key={r.zone.id}><td>{r.zone.name}</td><td>{f(r.gross, 1)}</td><td>{f(r.net, 1)}</td><td>{f(r.pay, 1)}</td><td>{f(r.phi, 3)}</td><td>{f(r.sw, 3)}</td><td>{f(r.hpt)}</td><td>{f(r.hptAll)}</td></tr>)}
+        <div className="scroll"><table className="tbl"><thead><tr><th>Zone</th><th>Gross</th><th>Net</th><th>Pay</th><th title="Net rock with no saturation answer. It adds nothing to pay or hydrocarbon thickness">No Sw</th><th>φ</th><th>Sw</th><th title="Hydrocarbon pore thickness over the pay">HC ft</th><th title="Hydrocarbon pore thickness with no cutoffs">HC ft, all</th></tr></thead><tbody>
+          {rows.map((r) => <tr key={r.zone.id}><td>{r.zone.name}</td><td>{f(r.gross, 1)}</td><td>{f(r.net, 1)}</td><td>{f(r.pay, 1)}</td><td>{f(r.unknown, 1)}</td><td>{f(r.phi, 3)}</td><td>{f(r.sw, 3)}</td><td>{f(r.hpt)}</td><td>{f(r.hptAll)}</td></tr>)}
         </tbody></table></div>
-        <button className="link" onClick={() => download("net_pay.csv", toCsv([["Zone", "Top (ft)", "Base (ft)", "Gross (ft)", "Net (ft)", "Pay (ft)", "Porosity", "Sw", "Shale", "Hydrocarbon thickness (ft)", "Hydrocarbon thickness, no cutoffs (ft)"], ...rows.map((r) => [r.zone.name, r.zone.top, r.zone.base, r.gross, r.net, r.pay, r.phi, r.sw, r.csh, r.hpt, r.hptAll])]), "text/csv")}>Save table</button>
+        <button className="link" onClick={() => download("net_pay.csv", toCsv([["Zone", "Top (ft)", "Base (ft)", "Gross (ft)", "Net (ft)", "Pay (ft)", "Net without Sw (ft)", "Porosity", "Sw", "Shale", "Hydrocarbon thickness (ft)", "Hydrocarbon thickness, no cutoffs (ft)"], ...rows.map((r) => [r.zone.name, r.zone.top, r.zone.base, r.gross, r.net, r.pay, r.unknown, r.phi, r.sw, r.csh, r.hpt, r.hptAll])]), "text/csv")}>Save table</button>
+        {rows.some((r) => r.unknown > 0.02 * r.net) && <p className="err">Some net rock has no saturation, so pay and hydrocarbon thickness are too low. See No Sw in the table and step 3.</p>}
         <Hint>Porosity is the shale-free part of bulk volume. Averages are weighted by thickness, and Sw also by porosity.</Hint>
       </Section>
       <Section title="6. Uncertainty" open={false}>
