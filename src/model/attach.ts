@@ -1,0 +1,62 @@
+// Core plugs, formation pressures and well deviation that arrive as LAS curves.
+import type { Station } from "../petro/curveops";
+import type { FieldCurve } from "./store";
+import type { CoreSample, PressurePoint } from "./well";
+
+const CORE = {
+  phi: /^(CORE?_?(POR|PHI)|CPOR|CPHI|PHI_?CORE)$/, k: /^(CORE?_?(PERM|K|KH)|CPERM|CKH|K_?CORE)$/,
+  sw: /^(CORE?_?SW|CSW|SW_?CORE)$/, rhog: /^(CORE?_?(RHOG|GD|GRAIN|RHOGR)|CGD|RHOG_?CORE)$/,
+};
+const PRESSURE = /^(FPRESS?|FPRES|MDT|RFT|FMT|PFORM|FORMP)$/;
+const DEV = /^(SDEV|DEVI?|HDEV|INCL?|DEVIATION)$/, AZI = /^(HAZI|AZIM?|HDAZ|AZIMUTH)$/;
+
+const count = (c: FieldCurve) => c.values.reduce((n, v) => n + (Number.isFinite(v) ? 1 : 0), 0);
+/** Point data fills only part of a log; a curve with values nearly everywhere was calculated. */
+const sparse = (c: FieldCurve) => count(c) < 0.4 * c.values.length;
+
+export interface Attached { core: CoreSample[]; pressures: PressurePoint[]; used: string[] }
+
+export function attached(curves: FieldCurve[]): Attached {
+  const get = (re: RegExp) => curves.find((c) => re.test(c.mnemonic.toUpperCase()) && sparse(c));
+  const out: Attached = { core: [], pressures: [], used: [] };
+  const phi = get(CORE.phi);
+  if (phi) {
+    const k = get(CORE.k), sw = get(CORE.sw), g = get(CORE.rhog);
+    const frac = (c?: FieldCurve) => {
+      if (!c) return undefined;
+      const v = Array.from(c.values).filter(Number.isFinite).sort((a, b) => a - b);
+      return v[v.length >> 1] > 1 ? c.values.map((x) => x / 100) : c.values;
+    };
+    const p = frac(phi)!, w = frac(sw);
+    const opt = (v?: number) => (v !== undefined && Number.isFinite(v) ? v : null);
+    phi.depths.forEach((depth, i) => {
+      if (Number.isFinite(p[i])) out.core.push({ depth, phi: p[i], k: k ? k.values[i] : NaN, sw: opt(w?.[i]), rhog: opt(g?.values[i]) });
+    });
+    out.used.push(...[phi, k, sw, g].filter((c) => c).map((c) => c!.mnemonic));
+  }
+  const fp = get(PRESSURE);
+  if (fp) {
+    fp.depths.forEach((depth, i) => Number.isFinite(fp.values[i]) && out.pressures.push({ depth, p: fp.values[i], fluid: "hc" }));
+    out.used.push(fp.mnemonic);
+  }
+  return out;
+}
+
+/** Deviation curve and, when present, azimuth curve of a well. */
+export function deviationCurves(curves: FieldCurve[]): { dev: FieldCurve; azi?: FieldCurve } | null {
+  const get = (re: RegExp) => curves.find((c) => re.test(c.mnemonic.toUpperCase()) && c.values.some(Number.isFinite));
+  const dev = get(DEV);
+  return dev ? { dev, azi: get(AZI) } : null;
+}
+/** Survey stations every 30 ft from logged deviation. TVD counts from the first logged depth. */
+export function surveyFromCurves(dev: FieldCurve, azi?: FieldCurve, step = 30): Station[] {
+  const out: Station[] = [];
+  let next = -Infinity;
+  dev.depths.forEach((md, i) => {
+    if (md < next || !Number.isFinite(dev.values[i])) return;
+    const a = azi?.depths === dev.depths ? azi.values[i] : NaN;
+    out.push({ md, inc: dev.values[i], azi: Number.isFinite(a) ? a : (out[out.length - 1]?.azi ?? 0) });
+    next = md + step;
+  });
+  return out;
+}

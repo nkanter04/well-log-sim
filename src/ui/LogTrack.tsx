@@ -65,6 +65,7 @@ function cssVar(name: string): string {
 function fmtScale(v: number): string {
   if (v === 0) return "0";
   const a = Math.abs(v);
+  if (a >= 10000) return `${+(v / 1000).toPrecision(3)}k`;
   if (a >= 1000) return v.toFixed(0);
   if (a >= 10) return String(+v.toFixed(1));
   if (a >= 1) return String(+v.toFixed(2));

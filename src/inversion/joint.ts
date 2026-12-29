@@ -30,6 +30,8 @@ export interface JointSetup {
   sxoExp: number;
   bounds: { phi: [number, number]; csh: [number, number]; sw: [number, number] };
 }
+/** Below this shale-free porosity the logs carry no information on saturation. */
+export const MIN_PHIE = 0.02;
 
 /** Predicted logs for porosity, shale and saturation. Resistivities are log10. */
 export function predict(s: JointSetup, phis: number, csh: number, sw: number): Record<JointLog, number> {
@@ -89,11 +91,17 @@ export interface JointResult {
   fit: Partial<Record<JointLog, Float64Array>>;
 }
 
-/** Depth-by-depth inversion. Fewer measured logs than unknowns leaves a sample blank. */
-export function invertPoints(s: JointSetup, data: Partial<Record<JointLog, Float64Array>>, n: number, progress?: (f: number) => void): JointResult {
+export function blankJoint(logs: JointLog[], n: number): JointResult {
   const mk = () => new Float64Array(n).fill(NaN);
   const o: JointResult = { csh: mk(), phie: mk(), phit: mk(), sw: mk(), cshSd: mk(), phieSd: mk(), swSd: mk(), misfit: mk(), fit: {} };
-  for (const l of s.logs) o.fit[l] = mk();
+  for (const l of logs) o.fit[l] = mk();
+  return o;
+}
+
+/** Depth-by-depth inversion. Fewer measured logs than unknowns leaves a sample blank.
+ * With holdCsh the shale volume is taken as known, and only porosity and saturation are solved. */
+export function invertPoints(s: JointSetup, data: Partial<Record<JointLog, Float64Array>>, n: number, progress?: (f: number) => void, holdCsh?: Float64Array): JointResult {
+  const o = blankJoint(s.logs, n);
   let prev: Float64Array | null = null;
   for (let i = 0; i < n; i++) {
     if (progress && i % 50 === 0) progress(i / n);
@@ -106,11 +114,14 @@ export function invertPoints(s: JointSetup, data: Partial<Record<JointLog, Float
         m++;
       }
     }
-    if (m < 3) {
+    const v0 = holdCsh?.[i];
+    const held = v0 !== undefined && Number.isFinite(v0);
+    if (m < (held ? 2 : 3)) {
       prev = null;
       continue;
     }
-    const p = pointProblem(s, d);
+    const c0 = held ? Math.min(0.998, Math.max(0.002, v0)) : 0;
+    const p = pointProblem(held ? { ...s, bounds: { ...s.bounds, csh: [c0 - 0.001, c0 + 0.001] } } : s, d);
     let f = solveLM(p, 20);
     // A second start from the neighbouring answer guards against local minima.
     if (prev && f.misfit > 0.5) {
@@ -123,10 +134,10 @@ export function invertPoints(s: JointSetup, data: Partial<Record<JointLog, Float
     o.csh[i] = r.csh;
     o.phie[i] = r.phie;
     o.phit[i] = r.phit;
-    o.sw[i] = sw;
+    o.sw[i] = r.phie < MIN_PHIE ? 1 : sw;
     o.cshSd[i] = f.sd[1];
     o.phieSd[i] = s.base.structure === "laminated" ? Math.hypot(f.sd[0] * (1 - csh), f.sd[1] * phis) : f.sd[0];
-    o.swSd[i] = f.sd[2];
+    o.swSd[i] = r.phie < MIN_PHIE ? NaN : f.sd[2];
     o.misfit[i] = f.misfit;
     const q = predict(s, phis, csh, sw);
     for (const l of s.logs) o.fit[l]![i] = l === "rt" || l === "rv" ? 10 ** q[l] : q[l];

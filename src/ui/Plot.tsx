@@ -179,19 +179,32 @@ export function Plot(p: {
       }
       if (l.tag) {
         // Label at the last point that is inside the plot.
-        for (let i = l.x.length - 1; i >= 0; i--) {
-          const x = X.to(l.x[i]), y = Y.to(l.y[i]);
-          if (x > M.l && x < w - M.r && y > M.t + 12 && y < H - M.b) {
+        const inside = (x: number, y: number) => x > M.l && x < w - M.r && y > M.t + (p.note ? 32 : 14) && y < H - M.b - 1;
+        spot: for (let i = l.x.length - 1; i >= 0; i--) {
+          const x1 = X.to(l.x[i]), y1 = Y.to(l.y[i]);
+          // Walk back along each segment, so long lines that leave the plot still get a label.
+          const px = i ? X.to(l.x[i - 1]) : x1, py = i ? Y.to(l.y[i - 1]) : y1;
+          for (let k = 0; k <= 20; k++) {
+            const x = x1 + ((px - x1) * k) / 21, y = y1 + ((py - y1) * k) / 21;
+            if (!inside(x, y)) continue;
             q.fillStyle = text;
             q.textAlign = x > w / 2 ? "right" : "left";
             q.fillText(l.tag, x + (x > w / 2 ? -4 : 4), y - 3);
-            break;
+            break spot;
           }
         }
       }
     }
     q.restore();
-    if (p.note) { q.fillStyle = dim; q.textAlign = "right"; q.textBaseline = "top"; q.fillText(p.note, w - M.r - 4, M.t + 3); }
+    if (p.note) {
+      q.textAlign = "right";
+      q.textBaseline = "top";
+      const nw = q.measureText(p.note).width;
+      q.fillStyle = css("--panel");
+      q.fillRect(w - M.r - nw - 8, M.t + 1, nw + 7, 15);
+      q.fillStyle = dim;
+      q.fillText(p.note, w - M.r - 4, M.t + 3);
+    }
   };
   useEffect(() => { if (cv.current) draw(cv.current, window.devicePixelRatio || 1, false); });
 

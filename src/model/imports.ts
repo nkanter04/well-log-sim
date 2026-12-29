@@ -1,7 +1,7 @@
 import { parseLas, writeLas, type LasCurve, type LasFile } from "../las/las";
 import { depthUnit, findCol, parseTable, type Table } from "../las/table";
 import type { State } from "./store";
-import type { CoreSample, PressurePoint } from "./well";
+import type { CoreSample, PressurePoint, Zone } from "./well";
 import type { Station } from "../petro/curveops";
 import { resample } from "../petro/curveops";
 
@@ -47,6 +47,35 @@ export function readSurvey(text: string): Station[] {
   const d = need(t, "depth", ...DEPTH), i = need(t, "inclination", /inc|dev/i), a = findCol(t, /az/i);
   const u = depthUnit(t.head[d]);
   return t.rows.filter((r) => Number.isFinite(r[d]) && Number.isFinite(r[i])).map((r) => ({ md: r[d] * u, inc: r[i], azi: a >= 0 && Number.isFinite(r[a]) ? r[a] : 0 }));
+}
+
+/** Formation tops: a name, a top and optionally a base on each line. Missing bases run to the next top. */
+export function readTops(text: string, bottom: number): Array<Omit<Zone, "id">> {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  if (!lines.length) throw new Error("the file is empty");
+  const sep = lines[0].includes("\t") ? /\t/ : lines[0].includes(";") ? /;/ : lines[0].includes(",") ? /,/ : /\s{2,}/;
+  const rows = lines.map((l) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, "")));
+  const isNum = (c?: string) => c !== undefined && c !== "" && Number.isFinite(Number(c));
+  const head = rows[0].some(isNum) ? null : rows.shift()!;
+  if (!rows.length) throw new Error("no tops found");
+  const col = (re: RegExp) => head?.findIndex((h) => re.test(h)) ?? -1;
+  const nums = rows[0].map((_, i) => i).filter((i) => rows.every((r) => !r[i] || isNum(r[i])));
+  let t = col(/top|depth|^md/i), b = col(/base|bottom/i), n = col(/name|zone|form|marker|unit/i);
+  if (t < 0) t = nums.find((i) => i !== b) ?? -1;
+  if (t < 0) throw new Error("no column of depths found");
+  if (!head && b < 0) b = nums.find((i) => i > t) ?? -1;
+  if (n < 0 || n === t) n = rows[0].findIndex((_, i) => !nums.includes(i));
+  const k = head ? depthUnit(head[t]) : 1;
+  const z = rows.filter((r) => isNum(r[t])).map((r, i) => ({ name: (n >= 0 && r[n]) || `Zone ${i + 1}`, top: Number(r[t]) * k, base: b >= 0 && isNum(r[b]) ? Number(r[b]) * k : NaN })).sort((p, q) => p.top - q.top);
+  return z.map((x, i) => ({ ...x, base: Number.isFinite(x.base) ? x.base : z[i + 1]?.top ?? Math.max(bottom, x.top + 1) })).filter((x) => x.base > x.top);
+}
+/** Depths from the first numeric or depth-named column, in feet. */
+export function readDepths(text: string): number[] {
+  const t = parseTable(text);
+  const named = findCol(t, ...DEPTH, /bound|top/i);
+  const i = named >= 0 ? named : t.head.findIndex((_, j) => t.rows.every((r) => Number.isFinite(r[j])));
+  if (i < 0) throw new Error("no column of depths found");
+  return [...new Set(t.rows.map((r) => +(r[i] * depthUnit(t.head[i])).toFixed(2)).filter(Number.isFinite))].sort((a, b) => a - b);
 }
 
 const isLas = (name: string, text: string) => /\.las$/i.test(name) || /^\s*(#.*\n\s*)*~V/i.test(text);

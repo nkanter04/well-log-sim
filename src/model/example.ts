@@ -44,10 +44,10 @@ export function exampleModel(): EarthModel {
   });
 }
 
-/** Free-water level of the example well (ft TVD). */
-export const EXAMPLE_FWL = 8262;
+/** Free-water level of the example well (ft TVD), inside the lower zone. */
+export const EXAMPLE_FWL = 8664.5;
 const J = { swir: 0.08, a: 0.32, b: -0.62 };
-const kOf = (phi: number, q: number) => Math.min(8000, q * Math.pow(10, 26 * phi - 4.4) * 100);
+const kOf = (phi: number, q: number) => Math.min(8000, q * Math.pow(10, 26 * phi - 4.4));
 
 export interface ExampleWell {
   truth: EarthModel;
@@ -74,7 +74,7 @@ export function exampleWell(seed = 3): ExampleWell {
     [26, 1, 0.2, 0], [18, 0.1, 0.28, 1], [6, 0.45, 0.25, 0.4], [10, 0.12, 0.3, 1.6], [9, 1, 0.2, 0],
     [14, 0.3, 0.24, 0.35], [8, 0.55, 0.23, 0.2], [22, 0.06, 0.29, 1.4], [5, 1, 0.2, 0], [16, 0.18, 0.27, 0.8],
     [30, 1, 0.2, 0], [12, -1, 0.05, 0.05], [18, 1, 0.2, 0], [24, 0.09, 0.28, 1.2], [7, 0.5, 0.24, 0.3],
-    [28, 0.07, 0.3, 1.5], [16, 0.35, 0.25, 0.4], [22, 1, 0.2, 0], [30, 0.12, 0.27, 0.9], [79, 1, 0.2, 0],
+    [10, 0.07, 0.3, 1.5], [6, 0.07, 0.3, 1.5], [12, 0.07, 0.3, 1.5], [16, 0.35, 0.25, 0.4], [22, 1, 0.2, 0], [30, 0.12, 0.27, 0.9], [79, 1, 0.2, 0],
   ];
   for (const [h, c, p, q] of cycle) {
     const mid = z + h / 2;
@@ -124,14 +124,14 @@ export function exampleWell(seed = 3): ExampleWell {
     const c = beds[i].comp!;
     if (c.csh > 0.6) continue;
     const phi = c.phis + 0.008 * r.normal();
-    core.push({ depth: x, phi, k: kOf(phi, quality[i]) * Math.exp(0.18 * r.normal()), sw: null, rhog: 2.65 + 0.005 * r.normal() });
+    core.push({ depth: x, phi, k: kOf(phi, quality[i]) * Math.exp(0.18 * r.normal()), sw: Math.min(1, Math.max(0.05, c.sw + 0.02 * r.normal())), rhog: 2.65 + 0.005 * r.normal() });
   }
   // Pressures: hydrocarbon above free water, brine below.
   const wg = 0.433 * 1.03, hg = 0.433 * ENV.hcRho;
   const p0 = 3890;
-  const pressures: PressurePoint[] = [8632, 8641, 8658, 8690, 8706, 8722, 8812, 8820, 8842, 8856, 8870, 8918, 8925, 8932].map((md) => {
+  const pressures: PressurePoint[] = [8632, 8641, 8656, 8690, 8706, 8722, 8800, 8806, 8814, 8830, 8861, 8895, 8905, 8915].map((md) => {
     const t = tvdAt(sv, md);
-    return { depth: md, p: +(p0 + (t - EXAMPLE_FWL) * (t < EXAMPLE_FWL ? hg : wg) + 0.25 * r.normal()).toFixed(2), fluid: t < EXAMPLE_FWL ? "hc" : "water" };
+    return { depth: md, p: +(p0 + (t - EXAMPLE_FWL) * (t < EXAMPLE_FWL ? hg : wg) + 0.1 * r.normal()).toFixed(2), fluid: t < EXAMPLE_FWL ? "hc" : "water" };
   });
   return { truth, curves, core, pressures, survey };
 }

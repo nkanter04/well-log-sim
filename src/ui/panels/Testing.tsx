@@ -112,10 +112,10 @@ export function TestingPlot() {
     const z = s.pressures.map((p) => tvdOf(s.survey, p.depth)), all = [...z, ...(c && Math.abs(c.depth - z[0]) < 3000 ? [c.depth] : [])];
     const [a, b] = span(all), [p0, p1] = span([...s.pressures.map((p) => p.p), ...(c && all.length > z.length ? [c.pressure] : [])]);
     const g = (k: string, color: string, name: string) => { const d = s.pressures.map((p, i) => ({ p, z: z[i] })).filter((x) => x.p.fluid === k); return { x: d.map((x) => x.p.p), y: d.map((x) => x.z), depth: d.map((x) => x.p.depth), color, name, r: 4 }; };
-    const line = (l: LineFit | null, color: string, tag: string) => (l ? [{ x: [l.intercept + l.slope * a, l.intercept + l.slope * b], y: [a, b], color, width: 2, tag }] : []);
+    const line = (l: LineFit | null, color: string) => (l ? [{ x: [l.intercept + l.slope * a, l.intercept + l.slope * b], y: [a, b], color, width: 2 }] : []);
     return <Plot name="Pressure-depth" x={{ label: "Pressure (psi)", min: p0, max: p1 }} y={{ label: s.survey ? "True vertical depth (ft)" : "Depth (ft)", min: b, max: a }}
-      points={[g("hc", "#f47230", "Hydrocarbon"), g("water", "#257de0", "Water"), g("skip", "#9ca3af", "Left out")].filter((x) => x.x.length)}
-      lines={[...line(hc, "#f47230", hc ? `${f(gradientDensity(hc.slope), 2)} g/cc` : ""), ...line(water, "#257de0", water ? `${f(gradientDensity(water.slope), 2)} g/cc` : ""), ...(c ? [{ x: [p0, p1], y: [c.depth, c.depth], dash: [4, 3], tag: `Free water ${f(c.depth, 1)} ft` }] : [])]} />;
+      points={[g("hc", "#f47230", `Hydrocarbon${hc ? `, ${f(gradientDensity(hc.slope), 2)} g/cc` : ""}`), g("water", "#257de0", `Water${water ? `, ${f(gradientDensity(water.slope), 2)} g/cc` : ""}`), g("skip", "#9ca3af", "Left out")].filter((x) => x.x.length)}
+      lines={[...line(hc, "#f47230"), ...line(water, "#257de0"), ...(c ? [{ x: [p0, p1], y: [c.depth, c.depth], dash: [4, 3], tag: `Free water ${f(c.depth, 1)} ft` }] : [])]} />;
   }
   const r = buildup(q);
   const X = r.dt.map((d) => (q.mode === "radial" ? Math.log10((q.tp + d) / d) : 1 / Math.sqrt(d) - 1 / Math.sqrt(q.tp + d)));

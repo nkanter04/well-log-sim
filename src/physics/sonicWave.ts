@@ -204,7 +204,11 @@ export function stc(wf: Waveforms, sMin = 40, sMax = 260, ns = 111, windowUs = 3
     }
   }
   const peaks: Stc["peaks"] = [];
-  for (let i = 0; i < ns * nT; i++) if (en[i] < peakE * 1e-7) coh[i] = 0;
+  // Early arrivals are weak, so their floor is low. After the strongest wave only its
+  // own tail and slower waves count, not the numerical noise left behind it.
+  let tPeak = 0;
+  en.forEach((e, i) => { if (e === peakE) tPeak = i % nT; });
+  for (let i = 0; i < ns * nT; i++) if (en[i] < peakE * (i % nT > tPeak ? 3e-3 : 1e-7)) coh[i] = 0;
   for (let i = 1; i < ns - 1; i++) for (let q = 1; q < nT - 1; q++) {
     const c = coh[i * nT + q];
     if (c < 0.6) continue;

@@ -1,61 +1,60 @@
 # Well Log Sim
 
-A fast, browser-based well-log simulator for formation evaluation. You build an earth model and the simulated logs redraw live while you edit it.
+Well-log interpretation, simulation and inversion in the browser. Open a LAS file, interpret it, build an earth model, and watch simulated logs redraw while you edit the model.
 
 **Try it:** https://nkanter04.github.io/well-log-sim/
 
-It's an independent, from-scratch project, written as a faster, more interactive alternative for students who use UT Austin's UTAPWeLS. It isn't affiliated with or endorsed by UT Austin and contains no UTAPWeLS code. v0.1 covers resistivity and induction logs. Nuclear, sonic, NMR, invasion and inversion modules are planned.
+Files stay in your browser. Nothing is uploaded. If you have no logs at hand, **Data > Load the synthetic example well** opens a calculated well with logs, core, formation pressures and a survey.
+
+This is an independent project, written from scratch as an interactive alternative for students who use UT Austin's UTAPWeLS. It isn't affiliated with or endorsed by UT Austin, and it contains no UTAPWeLS code, artwork, text or data.
 
 ## Run
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
-npm test           # unit + physics + speed tests
-npm run gen:weights  # regenerate precomputed focusing filters after changing the design
+npm run dev          # http://localhost:5173
+npm test             # unit, physics and speed tests
+npm run build
+npm run gen:weights  # regenerate the focusing filters after changing their design
 ```
 
-## What's in v0.1 (the live tier)
+## What it does
 
-- **Earth model:** horizontal beds, each with Rt, Rxo and invasion radius ri, plus a borehole (Rm, diameter).
-  - Drag boundaries in the Model track.
-  - Double-click the Model track to split a bed; press Del to remove the selected bed.
-  - Undo and redo with Ctrl+Z / Ctrl+Y.
-- **Array induction (AI 10/20/30/60/90 in):** software-focused combinations of 12 two-coil Doll (Born) responses.
-  - Borehole-corrected.
-  - Each curve uses depth filters designed for a 2-ft vertical resolution.
-  - The far-field 1/z² tail is cancelled (Σ w·L = 0).
-  - Weights are precomputed in `src/physics/weights.json`.
-- **Unfocused 2-coil sonde:** included for teaching, with optional first-order skin effect at 20 kHz.
-- **Laterolog (deep/shallow):** radial pseudo-geometric factor plus Gaussian vertical averaging.
-- **LAS 1.2/2.0 field data:**
-  - Curves are recognised by mnemonic and unit (resistivity depth class, GR, SP, caliper, density, neutron, PE, sonic) and placed on standard tracks with conventional scales.
-  - The resistivity scale is fitted to the data.
-  - Each curve's track, color, left/right limits and log/linear scale can be changed under **Curves & tracks**.
-  - Export the simulated and model curves as LAS.
-- **Model from logs:** loading a LAS file squares the deep log into beds (minimum thickness and contrast are adjustable). Rt comes from the deep curve and Rxo from the shallow one, with invasion where they differ.
-- **Navigation:**
-  - A hover crosshair with a value readout for every displayed curve.
-  - Span presets, zoom buttons and a whole-log view.
-  - A collapsible side panel.
-- **Performance:**
-  - The physics runs in a Web Worker; about 15 ms per full re-simulation at 2,000 samples.
-  - Curves are drawn with WebGL2 instanced line segments.
-  - Edits never block the UI thread.
+| Module | What you can do |
+|---|---|
+| Data | Read LAS 1.2/2.0 and CSV, match curves to roles, depth shift, filter, splice, normalize, calculate curves from formulas, set zones or load tops. Core, pressure and deviation come from tables or from LAS curves |
+| Model | Build beds from logs or from a list of boundaries. Drag boundaries. Give each bed rock, shale and fluid volumes |
+| Simulate | Live array induction, laterolog, density, neutron, photoelectric, gamma ray, sonic. Layered-earth induction and LWD, and 2D laterolog on request |
+| Interpret | Shale volume, porosity, saturation (Archie, laminated, Simandoux, Indonesia, Waxman-Smits, dual water, Juhasz), permeability, net pay, Monte Carlo uncertainty. Parameters can differ by zone |
+| Crossplots | Neutron-density, Pickett, Thomas-Stieber, Buckles, photoelectric-density, histograms and any two curves. Selected points are shaded on the logs |
+| Invert | Joint inversion of several logs at each depth, bed-by-bed inversion through the tool simulators, and sampling for uncertainty |
+| Rock types | Winland, flow zone indicator and reservoir quality index classes, random-forest prediction, saturation-height, Lorenz plot |
+| NMR, Sonic, Invasion | T2 distributions and echo trains, borehole waveforms and coherence, elastic moduli, fluid substitution, two-phase radial invasion |
+| Pressure | Fluid gradients, free-water level, drawdown and buildup |
+| Multi-well, Script | Correlation panel and pay table across wells, small JavaScript programs on the curves |
 
-## Known limits of the live tier
+Methods, limits and references are listed in the app under **Methods**.
 
-These are approximations. The 90-in curve overshoots by about 20% next to beds about 40 ft thick. The laterolog ignores borehole effects. Dipping beds, anisotropy and exact EM physics come with the rigorous 1D (Hankel-transform) and 2D (axisymmetric finite-difference) solvers, which are planned in Rust/WebAssembly.
+## Accuracy
+
+- `npm test` compares the solvers with closed-form or independent answers, and recovers the example well's known porosity, shale and saturation.
+- The live induction is an approximation meant for editing. Its 90-in curve overshoots by about 20 % next to beds about 40 ft thick. Use the layered-earth solution for final comparisons.
+- The simulated tools are generic, because the exact designs are private. Expect the right shape and trend, not a contractor's numbers.
+- Nuclear logs come from volumetric mixing and vertical response functions, not particle transport.
+
+## Not included yet
+
+DLIS and Excel import, 3D models across wells, and pore-scale simulation.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/las/` | LAS 2.0 reader/writer |
-| `src/model/` | Earth-model types, Zustand store with undo |
-| `src/physics/dollKernel.ts` | Tabulated cumulative Doll geometric factors |
-| `src/physics/arrayInduction.ts` | Focusing-filter design |
-| `src/physics/live.ts` | Live-tier simulation |
-| `src/physics/worker.ts`, `client.ts` | Worker and request coalescing |
-| `src/render/lineRenderer.ts` | WebGL2 line renderer |
-| `src/ui/` | React UI |
+| `src/las/` | LAS and table reading, curve recognition |
+| `src/model/` | Store, wells, project files, example well, link from curves to calculations |
+| `src/petro/` | Log calculations, fluids, minerals, elastic, rock typing, pressure tests, formulas |
+| `src/physics/` | Tool simulators. `worker.ts` runs the live ones |
+| `src/inversion/` | Least squares, sampling, joint and bed-by-bed inversion |
+| `src/jobs/` | Worker for long calculations |
+| `src/script/` | Script runner, isolated and without network access |
+| `src/render/`, `src/ui/` | WebGL2 tracks, plots and panels |

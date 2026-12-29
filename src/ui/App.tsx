@@ -68,7 +68,7 @@ export function App() {
   const s = useStore();
   const job = useJob();
   const [showPlot, setShowPlot] = useState(true);
-  const [plotW, setPlotW] = useState(42);
+  const [plotW, setPlotW] = useState(34);
   const [drop, setDrop] = useState(false);
   const wells = s.allWells();
   const mod = MODULES.find((m) => m.id === s.module)!;

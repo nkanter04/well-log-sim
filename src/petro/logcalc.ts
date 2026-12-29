@@ -168,8 +168,8 @@ export function interpret(inp: InterpretInput, p: InterpretParams): InterpretOut
     if (!Number.isFinite(phie)) continue;
     o.phie[i] = phie;
     o.phit[i] = phie + csh * p.sw.phish;
-    // In near-pure shale there is no non-shale pore space to saturate.
-    if (Number.isNaN(sw) && (phie < 0.005 || csh > 0.9)) sw = 1;
+    // Without shale-free pore space the logs say nothing about saturation.
+    if (phie < 0.01 || csh > 0.9) sw = 1;
     if (Number.isFinite(sw)) {
       o.sw[i] = clip(sw, 0, 1);
       o.swt[i] = swTotal(o.sw[i], { phie, csh }, p.sw.phish);
@@ -177,7 +177,7 @@ export function interpret(inp: InterpretInput, p: InterpretParams): InterpretOut
       o.hpv[i] = phie * (1 - o.sw[i]);
       const s = Math.max(0.02, o.sw[i]);
       const phis = csh < 0.99 ? phie / (1 - csh) : 0;
-      o.perm[i] = p.perm === "timur" ? kTimur(phis, s) : p.perm === "tixier" ? kTixier(phis, s) : p.perm === "coates" ? kCoates(phis, s) : Math.pow(10, p.ka + p.kb * phis);
+      if (phie >= 0.01 && csh <= 0.9) o.perm[i] = p.perm === "timur" ? kTimur(phis, s) : p.perm === "tixier" ? kTixier(phis, s) : p.perm === "coates" ? kCoates(phis, s) : Math.pow(10, p.ka + p.kb * phis);
     }
     o.rwa[i] = (rt * Math.pow(Math.max(1e-3, o.phit[i]), p.sw.m)) / p.sw.a;
   }

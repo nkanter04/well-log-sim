@@ -22,9 +22,10 @@ export function HelpPanel() {
           ["Shale volume", "Gamma-ray index with linear, Larionov, Clavier or Stieber transforms. Or neutron-density separation. Or horizontal and vertical resistivity."],
           ["Porosity", "Shale-corrected density and neutron, averaged as root mean square. The hydrocarbon correction repeats porosity and saturation until both settle."],
           ["Archie", "Clean rock, or water salty enough to hide the shale."],
-          ["Laminated", "Horizontal resistivity is shale and sandstone in parallel. Archie then applies to the sandstone alone. It has no answer when measured resistivity is lower than the shale can explain."],
+          ["Laminated", "Horizontal resistivity is shale and sandstone in parallel. Archie then applies to the sandstone alone. It has no answer when measured resistivity is above shale resistivity divided by shale volume, because the shale layers alone would conduct more than that."],
           ["Dispersed or mixed", "Simandoux, Indonesia, Juhasz, dual water and Waxman-Smits. Each needs its own shale values."],
           ["Effective and total", "Results give the shale-free part of bulk volume (PHIE, SW) and total values with bound water (PHIT, SWT). Compare core with the matching pair."],
+          ["Shale beds", "Saturation is set to 1 where shale is above 90 % or shale-free porosity is below 1 %. The logs cannot resolve it there."],
           ["Hydrocarbon thickness", "Sum of porosity × (1 − Sw) × thickness, in true vertical feet when there is a survey."],
         ]} />
       </Section>
@@ -44,6 +45,7 @@ export function HelpPanel() {
       <Section title="Inversion and uncertainty" open={false}>
         <T rows={[
           ["Depth by depth", "Damped least squares on log misfit scaled by noise. Quick, but each depth stands alone, so thin beds stay smeared."],
+          ["Known shale volume", "Holding shale volume from Interpret leaves two unknowns, so two good logs are enough. Its error is then not part of the reported uncertainty."],
           ["Bed by bed", "The same idea through the tool simulators, which takes shoulder beds and invasion into account. Bed boundaries are fixed."],
           ["Sampling", "Markov chain Monte Carlo around the best fit. Low and High hold 80 % of the samples."],
           ["Misfit", "About 1 means the logs are matched to within their noise. Above 2, the rock description is wrong somewhere: bad hole, another mineral, wrong shale values."],
@@ -62,6 +64,8 @@ export function HelpPanel() {
       <Section title="Files, units and formulas" open={false}>
         <T rows={[
           ["Opens", "LAS 1.2 and 2.0, CSV and text tables, and project files (.wls)."],
+          ["Core and pressure", "Load tables, or let sparse LAS curves such as COREPOR, COREPERM, CORESW and FPRESS become points when the file opens."],
+          ["Tops and boundaries", "Text tables with one zone or one depth on each line."],
           ["Saves", "LAS with results, CSV tables, plot images, and one project file with every well."],
           ["Depth", "Feet inside the app. Files in metres are converted when opened."],
           ["Neutron", "Limestone units. Set the curve's own units under Interpret."],
@@ -70,7 +74,7 @@ export function HelpPanel() {
         ]} />
       </Section>
       <Section title="Keys and mouse" open={false}>
-        <T rows={[["Drag", "Move along the well"], ["Wheel, Ctrl+wheel", "Scroll, zoom"], ["Drag a dashed line", "Move a bed boundary on the Model track"], ["Double-click the Model track", "Split a bed"], ["Delete", "Remove the selected bed"], ["Ctrl+Z, Ctrl+Y", "Undo, redo model changes"], ["Ctrl+O, Ctrl+S", "Open, save project"], ["Esc", "Clear selection"]]} />
+        <T rows={[["Drag", "Move along the well"], ["Strip on the left", "Whole log at a glance. Drag the frame to jump"], ["Wheel, Ctrl+wheel", "Scroll, zoom"], ["Drag a dashed line", "Move a bed boundary on the Model track"], ["Double-click the Model track", "Split a bed"], ["Delete", "Remove the selected bed"], ["Ctrl+Z, Ctrl+Y", "Undo, redo model changes"], ["Ctrl+O, Ctrl+S", "Open, save project"], ["Esc", "Clear selection"]]} />
       </Section>
       <Section title="References" open={false}>
         <ul className="refs">

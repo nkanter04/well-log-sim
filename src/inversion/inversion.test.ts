@@ -110,3 +110,21 @@ describe("layer-by-layer inversion", () => {
     expect(r.chain!.low[1][2]).toBeLessThan(r.chain!.high[1][2]);
   });
 });
+
+describe("joint inversion with a held shale volume", () => {
+  it("recovers porosity and saturation from two logs and reports no saturation in shale", async () => {
+    const { invertPoints, predict } = await import("./joint");
+    const { DEFAULT_CLASSES, DEFAULT_COMP, DEFAULT_ENV } = await import("../petro/compose");
+    const s = {
+      base: { ...DEFAULT_COMP, structure: "laminated" as const, phish: 0.1 }, cls: DEFAULT_CLASSES[0], env: DEFAULT_ENV, logs: ["rhob", "rt"] as Array<"rhob" | "rt">, sigma: {},
+      grClean: 20, grShale: 120, shale: {}, sxoExp: 1, bounds: { phi: [0.005, 0.42] as [number, number], csh: [0, 1] as [number, number], sw: [0.02, 1] as [number, number] },
+    };
+    const p = predict(s, 0.26, 0.2, 0.35), q = predict(s, 0.2, 0.99, 1);
+    const r = invertPoints(s, { rhob: Float64Array.of(p.rhob, q.rhob), rt: Float64Array.of(10 ** p.rt, 10 ** q.rt) }, 2, undefined, Float64Array.of(0.2, 0.99));
+    expect(r.csh[0]).toBeCloseTo(0.2, 2);
+    expect(r.phie[0]).toBeCloseTo(0.26 * 0.8, 2);
+    expect(r.sw[0]).toBeCloseTo(0.35, 1);
+    expect(r.sw[1]).toBe(1);
+    expect(r.swSd[1]).toBeNaN();
+  });
+});

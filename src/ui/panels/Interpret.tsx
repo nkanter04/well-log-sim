@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useStore } from "../../model/store";
+import { useStore, type FieldCurve } from "../../model/store";
 import { applyInterp, inputs, paramsAt, payTable, toStandard, tvdOf } from "../../model/interp";
 import { arps, formationTemp, rwFromSalinity, salinityFromRw } from "../../petro/fluids";
 import { VSH_METHODS, type InterpretParams, type monteCarlo } from "../../petro/logcalc";
@@ -13,6 +13,14 @@ const useInt = create<{ zone: string; runs: number; mc: Record<string, { name: s
 const MATS = [{ id: "sandstone", name: "Sandstone" }, { id: "limestone", name: "Limestone" }, { id: "dolomite", name: "Dolomite" }];
 const GRAIN = { sandstone: [2.65, 55.5], limestone: [2.71, 47.5], dolomite: [2.87, 43.5] } as const;
 
+/** Share of samples with a porosity but no saturation that satisfies the model. */
+function noAnswer(cs: FieldCurve[]) {
+  const ph = cs.find((c) => c.mnemonic === "PHIE")?.values, sw = cs.find((c) => c.mnemonic === "SW")?.values;
+  if (!ph || !sw) return 0;
+  let n = 0, bad = 0;
+  ph.forEach((v, i) => { if (Number.isFinite(v)) { n++; if (!Number.isFinite(sw[i])) bad++; } });
+  return n ? bad / n : 0;
+}
 export function InterpretPanel() {
   const s = useStore();
   const { zone, set } = useInt();
@@ -24,6 +32,7 @@ export function InterpretPanel() {
   const sw = (q: Partial<SwParams>) => up({ sw: { ...p.sw, ...q } });
   const ran = s.field.curves.some((c) => c.mnemonic === "PHIE");
   const lam = p.model === "laminated";
+  const gap = noAnswer(s.field.curves);
   const r = s.interp.roles;
   const missing = [!r.rt && "deep resistivity", p.shaleFrom === "gr" && !r.gr && "gamma ray", p.porosity === "nd" && !(r.rhob || r.nphi) && "density or neutron", p.porosity === "sonic" && !r.dt && "sonic", p.shaleFrom === "rhrv" && !r.rv && "vertical resistivity"].filter(Boolean);
   const pickShale = () => s.patch({ pick: { label: "Click in the middle of a thick, clean shale", done: (d) => {
@@ -67,6 +76,7 @@ export function InterpretPanel() {
         {missing.length > 0 && <p className="err">Missing: {missing.join(", ")}. Set the curves under Data.</p>}
         <button className="primary full" onClick={() => (applyInterp() ? s.setStatus("Interpretation updated") : s.setStatus("No usable curves"))}>{ran ? "Recalculate" : "Run interpretation"}</button>
         {ran && <Check label="Update results while I change values" checked={s.interp.live} onChange={(v) => s.setInterp({ live: v })} />}
+        {gap > 0.02 && <p className="err">No saturation for {(gap * 100).toFixed(0)} % of samples{lam ? ". Resistivity there is higher than this much shale allows. Shale volume is too high, shale resistivity too low, or the shale is not laminated. In a deviated well, use horizontal resistivity (Rh)." : "."}</p>}
       </Section>
 
       <Section title="1. Shale volume">

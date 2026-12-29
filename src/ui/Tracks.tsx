@@ -3,6 +3,7 @@ import { useStore, type CurveDisplay } from "../model/store";
 import { NUC_CURVES } from "../physics/nuclear";
 import { compPaint, columnLegend, volumesPaint, classesPaint, t2Paint } from "./columns";
 import { TrackMenu } from "./TrackMenu";
+import { Overview } from "./Overview";
 import { tvdAt } from "../petro/curveops";
 import { bedSpan } from "../model/types";
 import { hexToRgba, toNormPoints } from "../render/lineRenderer";
@@ -181,6 +182,15 @@ export function Tracks() {
     if (t.kind === "t2") return !!t2;
     return t.id === "model" || (byTrack.get(t.id)?.length ?? 0) > 0;
   });
+  // Bring newly added result tracks into view.
+  const nShown = useRef(tracks.length);
+  const well = useStore((s) => s.activeWell);
+  const lastWell = useRef(well);
+  useEffect(() => {
+    if (tracks.length > nShown.current && lastWell.current === well) wrap.current?.scrollTo({ left: wrap.current.scrollWidth });
+    nShown.current = tracks.length;
+    lastWell.current = well;
+  }, [tracks.length, well]);
   const headerRows = Math.max(2, ...shown.map((t) => byTrack.get(t.id)?.length ?? 0));
 
   const highlight = useMemo<[number, number] | null>(
@@ -247,6 +257,7 @@ export function Tracks() {
     <div className={`tracks ${pick ? "picking" : ""}`} ref={wrap}>
       {pick && <div className="pick-bar">{pick.label} <button className="link" onClick={() => useStore.getState().patch({ pick: null })}>Cancel</button></div>}
       {menu && <TrackMenu id={menu} onClose={() => setMenu(null)} />}
+      <Overview />
       <DepthTrack headerRows={headerRows} />
       {shown.map((t) => {
         const isModel = t.id === "model";
@@ -294,6 +305,7 @@ function DepthTrack({ headerRows }: { headerRows: number }) {
     return () => ro.disconnect();
   }, []);
   const W = survey ? 112 : 64;
+  const hasLog = useStore((s) => !!s.field);
   useEffect(() => {
     const c = cv.current;
     if (!c || !h) return;
@@ -334,7 +346,7 @@ function DepthTrack({ headerRows }: { headerRows: number }) {
     }
   }, [view, h, survey, zones, W]);
   return (
-    <div className="track depth" style={{ flex: `0 0 ${W + 2}px`, minWidth: W + 2 }}>
+    <div className="track depth" style={{ flex: `0 0 ${W + 2}px`, minWidth: W + 2, left: hasLog ? 46 : 0 }}>
       <div className="track-head" style={{ height: HEADER_BASE_PX + headerRows * HEADER_ROW_PX }}>
         <div className="track-title">Depth</div>
         <div className="curve-head empty">{survey ? "ft MD · TVD" : "ft MD"}</div>

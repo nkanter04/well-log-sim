@@ -102,7 +102,9 @@ export function SonicPlot() {
   });
   const heat = stcHeat(r.stc);
   const z0 = 9.6, z1 = 13.9;
-  const arr = (dt: number, tag: string): Line => ({ x: [(dt * r.wf.offsets[0]) / 1000, (dt * 13.5) / 1000], y: [r.wf.offsets[0], 13.5], dash: [4, 3], tag });
+  // Arrival = source peak + slanted path through the mud + formation path (µs).
+  const lag = (dt: number) => 1000 / q.freq + (2 * q.radius / 12) * Math.sqrt(Math.max(0, q.dtf ** 2 - dt ** 2));
+  const arr = (dt: number, tag: string): Line => ({ x: [(lag(dt) + dt * r.wf.offsets[0]) / 1000, (lag(dt) + dt * 13.5) / 1000], y: [r.wf.offsets[0], 13.5], dash: [4, 3], tag });
   return (
     <div className="stack">
       <Plot height={320} name="Waveforms" x={{ label: "Time (ms)", min: 0, max: q.tMax }} y={{ label: "Source to receiver (ft)", min: z1, max: z0 }} lines={[...lines, arr(q.dtc, "P"), ...(q.dts < q.dtf ? [arr(q.dts, "S")] : []), arr(q.dtf, "mud")]} />

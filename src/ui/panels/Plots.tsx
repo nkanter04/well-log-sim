@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { useStore, type State } from "../../model/store";
-import { gridOf, inputs, onGrid, paramsAt, zoneAt } from "../../model/interp";
+import { curveLookup, gridOf, inputs, onGrid, paramsAt, zoneAt } from "../../model/interp";
 import { robustRange } from "../../las/catalog";
 import { neutronFromPhi, type Matrix } from "../../petro/materials";
 import { thomasStieber } from "../../petro/compose";
+import { evaluate } from "../../petro/expr";
 import { lineFit } from "../../petro/welltest";
 import { Check, f, Grid, Hint, Num, Field, PickField, Section, sig } from "../kit";
 import { Plot, type Axis, type Line, type Points } from "../Plot";
@@ -11,8 +12,8 @@ import { NeedLogs } from "./Interpret";
 import { Histogram } from "./Data";
 
 type Kind = "nd" | "pickett" | "ts" | "buckles" | "hist" | "custom" | "pefrho" | "kphi";
-interface PS { kind: Kind; color: string; zone: string; x: string; y: string; xlog: boolean; ylog: boolean; xr: [number, number] | null; yr: [number, number] | null; fit: boolean; hist: string; dphis: number; dphish: number }
-export const usePlots = create<PS & { set: (p: Partial<PS>) => void }>((set) => ({ kind: "nd", color: "GR", zone: "", x: "", y: "", xlog: false, ylog: false, xr: null, yr: null, fit: false, hist: "", dphis: 0.3, dphish: 0.12, set }));
+interface PS { kind: Kind; color: string; zone: string; x: string; y: string; xlog: boolean; ylog: boolean; xr: [number, number] | null; yr: [number, number] | null; fit: boolean; hist: string; filter: string; dphis: number; dphish: number }
+export const usePlots = create<PS & { set: (p: Partial<PS>) => void }>((set) => ({ kind: "nd", color: "GR", zone: "", x: "", y: "", xlog: false, ylog: false, xr: null, yr: null, fit: false, hist: "", filter: "", dphis: 0.3, dphish: 0.12, set }));
 const KINDS: Array<{ id: Kind; name: string }> = [
   { id: "nd", name: "Neutron-density" }, { id: "pickett", name: "Pickett (porosity-resistivity)" }, { id: "ts", name: "Shale distribution (Thomas-Stieber)" },
   { id: "buckles", name: "Buckles (porosity-saturation)" }, { id: "pefrho", name: "Photoelectric-density" }, { id: "kphi", name: "Permeability-porosity" }, { id: "hist", name: "Histogram" }, { id: "custom", name: "Any two curves" },
@@ -24,6 +25,7 @@ export function PlotsPanel() {
   if (!s.field) return <NeedLogs />;
   const names = s.field.curves.map((c) => c.mnemonic);
   const color = names.includes(p.color) ? p.color : s.interp.roles.gr ?? "";
+  const bad = p.filter.trim() ? samplesOf(s, p.zone, p.filter).error : "";
   return (
     <>
       <Section title="Plot">
@@ -45,6 +47,8 @@ export function PlotsPanel() {
           </>
         )}
         {p.kind === "ts" && <Grid><Field label="Clean porosity"><Num value={p.dphis} min={0.02} max={0.48} label="Clean porosity" onChange={(v) => p.set({ dphis: v })} /></Field><Field label="Shale porosity"><Num value={p.dphish} min={0} max={0.48} label="Shale porosity" onChange={(v) => p.set({ dphish: v })} /></Field></Grid>}
+        <Field label="Only samples where"><input className="num" value={p.filter} placeholder="CSH < 0.4 && PHIE > 0.05" spellCheck={false} onChange={(e) => p.set({ filter: e.target.value })} /></Field>
+        {bad && <p className="err" role="alert">{bad}</p>}
         <Hint>{HELP[p.kind]}</Hint>
         {p.kind !== "hist" && <Hint>Drag a box around points to shade their depths on the logs. Hover on a log to see that depth on the plot.</Hint>}
       </Section>
@@ -53,7 +57,7 @@ export function PlotsPanel() {
 }
 const HELP: Record<Kind, string> = {
   nd: "Clean water-filled rock falls on its lithology line, with porosity marked. Shale pulls points down and right, light hydrocarbon pulls them up and left.",
-  pickett: "Water zones line up along the Sw = 1 line, with slope -m. Drag the two handles onto your water points, then use the values.",
+  pickett: "Water zones line up along the Sw = 1 line, with slope -m. Drag the two handles onto your water points. Rw and m in Interpret follow the handles, and results recalculate.",
   ts: "Points between clean rock and shale along the straight line are laminated. Points below it hold dispersed shale. Drag the end points or type them.",
   buckles: "Points that follow one curve of constant bulk water volume are at irreducible water saturation and should produce without water.",
   hist: "Distribution of one curve in the chosen samples, with percentiles.",
@@ -63,12 +67,14 @@ const HELP: Record<Kind, string> = {
 };
 
 /** Samples on the common grid, limited to the chosen interval. */
-export function useSamples(s: State, zone: string) {
+export function samplesOf(s: State, zone: string, filter = "") {
   const g = gridOf(s)!;
+  let ok: ArrayLike<number> | null = null, error = "";
+  if (filter.trim()) try { ok = evaluate(filter, g.length, curveLookup(s, g)); } catch (e) { error = e instanceof Error ? e.message : String(e); }
   const z = zone === "view" ? { top: s.view.top, base: s.view.bottom } : s.zones.find((x) => x.id === zone);
   const keep: number[] = [];
-  g.forEach((d, i) => (!z || (d >= z.top && d < z.base)) && keep.push(i));
-  return { g, take: (a: ArrayLike<number>) => keep.map((i) => a[i]), depth: keep.map((i) => g[i]) };
+  g.forEach((d, i) => (!z || (d >= z.top && d < z.base)) && (!ok || ok[i] > 0) && keep.push(i));
+  return { g, error, take: (a: ArrayLike<number>) => keep.map((i) => a[i]), depth: keep.map((i) => g[i]) };
 }
 
 export function PlotsPlot() {
@@ -76,7 +82,7 @@ export function PlotsPlot() {
   const p = usePlots();
   if (!s.field) return <div className="empty">Crossplots appear here once a well is loaded.</div>;
   const inp = inputs(s)!;
-  const { g, take, depth } = useSamples(s, p.zone);
+  const { g, take, depth } = samplesOf(s, p.zone, p.filter);
   const cur = (m: string) => { const c = s.field!.curves.find((x) => x.mnemonic === m); return c && onGrid(c, g); };
   const cname = s.field.curves.some((c) => c.mnemonic === p.color) || p.color.startsWith("#") ? p.color : s.interp.roles.gr;
   const cv = cname === "#depth" ? g : cname && cname !== "#none" ? cur(cname) : undefined;
@@ -110,7 +116,7 @@ export function PlotsPlot() {
     const { a, m, n, rw } = zp.sw;
     const x: Axis = { label: "Deep resistivity (Ω·m)", min: 0.1, max: 1000, log: true };
     const at = (ph: number, sw: number) => (a * rw) / (ph ** m * sw ** n);
-    const lines: Line[] = [1, 0.5, 0.3, 0.2].map((sw) => ({ x: [at(0.5, sw), at(0.01, sw)], y: [0.5, 0.01], tag: `Sw ${sw * 100} %`, width: sw === 1 ? 2 : 1, dash: sw === 1 ? undefined : [5, 3] }));
+    const lines: Line[] = [1, 0.5, 0.3, 0.2].map((sw) => ({ x: [at(0.02, sw), at(0.5, sw)], y: [0.02, 0.5], tag: `${sw === 1 ? "Sw " : ""}${sw * 100} %`, width: sw === 1 ? 2 : 1, dash: sw === 1 ? undefined : [5, 3] }));
     const p1 = 0.3, p2 = 0.1;
     const set = (q: { r1: number; r2: number }) => {
       const mm = Math.min(3.5, Math.max(1.2, Math.log10(q.r2 / q.r1) / Math.log10(p1 / p2)));

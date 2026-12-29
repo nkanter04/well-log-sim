@@ -107,7 +107,7 @@ ul.tools .dim { margin-left: auto; font-size: 11px; }
 .notes p { color: var(--text-dim); font-size: 12px; margin: 0; }
 
 .tracks { flex: 1; display: flex; min-width: 0; padding: 8px; gap: 6px; overflow-x: auto; }
-.track { flex: 1 1 0; min-width: 150px; display: flex; flex-direction: column; background: var(--track-bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.track { flex: 1 1 0; min-width: 118px; display: flex; flex-direction: column; background: var(--track-bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .track.depth { flex: 0 0 62px; min-width: 62px; }
 /* Header height is set inline (same for all tracks) so every body shares one depth axis. */
 .track-head { padding: 5px 8px 4px; border-bottom: 1px solid var(--border); flex: 0 0 auto; overflow: hidden; box-sizing: border-box; }
@@ -116,13 +116,13 @@ ul.tools .dim { margin-left: auto; font-size: 11px; }
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px;
   height: 17px; font-size: 10px; color: var(--text-dim); font-variant-numeric: tabular-nums;
 }
-.curve-head.empty { display: block; }
+.curve-head.empty { display: block; white-space: nowrap; }
 .curve-name {
-  display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0;
+  display: flex; align-items: center; justify-content: safe center; gap: 4px; min-width: 0;
   color: var(--text); font-size: 11px; white-space: nowrap; overflow: hidden;
 }
 .curve-name i { flex: 0 0 14px; height: 3px; border-radius: 2px; }
-.curve-name em { font-style: normal; color: var(--text-dim); font-size: 10px; }
+.curve-name em { flex: 0 9999 auto; min-width: 0; overflow: hidden; font-style: normal; color: var(--text-dim); font-size: 10px; }
 .track-body { position: relative; flex: 1; min-height: 0; touch-action: none; }
 .crosshair { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--accent); pointer-events: none; opacity: 0.8; }
 
@@ -182,19 +182,19 @@ input[type="color"] { width: 22px; height: 18px; padding: 0; border: 1px solid v
 
 /* ---- workspace ---- */
 .main { position: relative; }
-.toolbar select { width: auto; max-width: 220px; }
+.toolbar select { width: auto; max-width: 220px; flex: 0 0 auto; }
 .toolbar { flex-wrap: nowrap; overflow-x: auto; }
 .rail { flex: 0 0 96px; display: flex; flex-direction: column; gap: 1px; padding: 6px; background: var(--bg); border-right: 1px solid var(--border); overflow-y: auto; }
-.rail button { border: none; background: none; text-align: left; padding: 6px 8px; border-radius: 6px; font-size: 12.5px; }
+.rail button { white-space: nowrap; border: none; background: none; text-align: left; padding: 6px 8px; border-radius: 6px; font-size: 12.5px; }
 .rail button:hover { background: var(--highlight); }
 .rail button.on { background: var(--accent); color: #fff; font-weight: 600; }
 @media (prefers-color-scheme: dark) { .rail button.on, button.primary { color: #0d1220; } }
-.side { flex-basis: 330px; }
+.side { flex-basis: 316px; }
 .side p { margin: 6px 0; }
 .side h4, .plots h4, .track-menu h4 { margin: 12px 0 6px; font-size: 12px; }
 .grip { flex: 0 0 6px; cursor: col-resize; background: var(--bg); touch-action: none; }
 .grip:hover { background: var(--accent); }
-.plots { flex: 0 0 42%; min-width: 260px; min-height: 0; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; }
+.plots { flex: 0 0 34%; min-width: 260px; min-height: 0; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; }
 .stack { display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .stack > * { flex: 0 0 auto; }
 .pad { padding: 6px 14px 14px; }
@@ -284,3 +284,11 @@ button.track-title:hover { color: var(--accent); }
   .plots { flex: 0 0 auto !important; min-height: 60vh; border-left: none; }
 }
 .plot-handle b { position: absolute; left: 14px; top: -14px; font: 600 11px system-ui, sans-serif; background: var(--panel); padding: 0 4px; border-radius: 4px; }
+.tbl td.nm { white-space: nowrap; max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
+.nowrap { white-space: nowrap; }
+/* Depth stays in view while tracks scroll sideways. */
+.track.depth, .overview { position: sticky; z-index: 4; box-shadow: 0 0 0 8px var(--bg); }
+.overview { left: 0; flex: 0 0 auto; background: var(--track-bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; cursor: grab; touch-action: none; }
+.overview:active { cursor: grabbing; }
+.overview canvas { position: absolute; inset: 0; }
+.overview i { position: absolute; left: 0; right: 0; border: 2px solid var(--accent); border-radius: 4px; background: var(--highlight); pointer-events: none; }

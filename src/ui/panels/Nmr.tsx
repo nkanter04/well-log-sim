@@ -117,7 +117,7 @@ export function NmrPlot() {
       <Plot height={300} name="T2 distribution" x={{ label: "T2 (ms)", min: 0.3, max: 3000, log: true }} y={{ label: "Porosity per bin (v/v)", min: 0, max: top }} lines={[{ x: T2_AXIS, y: d, color: "#257de0", width: 2.2, name: "True" }, { x: T2_AXIS, y: inv, color: "#f47230", width: 2.2, name: "Recovered from echoes" }, { x: [3, 3], y: [0, top], dash: [4, 3], tag: "clay" }, { x: [q.cutoff, q.cutoff], y: [0, top], dash: [4, 3], tag: "free fluid" }]} note={`${f(r.depth[i], 1)} ft`} />
       <Plot height={250} name="Echo train" x={{ label: "Time (ms)", min: 0, max: 1000 * q.te }} y={{ label: "Signal (v/v)", min: -0.03, max: Math.max(0.05, a.phi * 1.15) }} points={[{ x: e.t, y: e.y, r: 1.2, color: "#257de0" }]} />
       <div className="pad"><table className="tbl"><thead><tr><th /><th>Total φ</th><th>Clay</th><th>Bound</th><th>Free</th><th>T2 mean (ms)</th><th>k SDR</th><th>k Coates</th></tr></thead><tbody>
-        {([["True", a], ["Recovered", b]] as const).map(([n, l]) => <tr key={n}><td>{n}</td><td>{f(l.phi, 3)}</td><td>{f(l.cbw, 3)}</td><td>{f(l.bvi, 3)}</td><td>{f(l.ffi, 3)}</td><td>{sig(l.t2lm)}</td><td>{sig(l.kSdr)}</td><td>{sig(l.kCoates)}</td></tr>)}
+        {([["True", a], ["Recovered", b]] as const).map(([n, l]) => <tr key={n}><td>{n}</td><td>{f(l.phi, 3)}</td><td>{f(l.cbw, 3)}</td><td>{f(l.bvi, 3)}</td><td>{f(l.ffi, 3)}</td><td>{sig(l.t2lm)}</td><td>{l.kSdr < 1e-3 ? "< 0.001" : sig(l.kSdr)}</td><td>{l.kCoates < 1e-3 ? "< 0.001" : sig(l.kCoates)}</td></tr>)}
       </tbody></table></div>
     </div>
   );

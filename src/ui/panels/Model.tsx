@@ -1,4 +1,6 @@
 import { memo } from "react";
+import { bedMedians } from "../../model/squares";
+import { readDepths } from "../../model/imports";
 import { useStore, uid } from "../../model/store";
 import { bedSpan, type Bed } from "../../model/types";
 import { DEFAULT_CLASSES, DEFAULT_COMP, DEFAULT_ENV, maxCsh, thomasStieber, volumes, type RockClass, type ShaleStructure } from "../../petro/compose";
@@ -6,7 +8,7 @@ import { bedProps } from "../../physics/nuclear";
 import { rwFromSalinity } from "../../petro/fluids";
 import { MINERALS, normalize, type Mix } from "../../petro/materials";
 import { SW_MODELS, type SwModel } from "../../petro/saturation";
-import { Check, f, Field, Grid, Hint, Num, NumField, Pick, PickField, Section, sig, Slider } from "../kit";
+import { Check, f, Field, Grid, Hint, Num, NumField, openFile, Pick, PickField, Section, sig, Slider } from "../kit";
 import { Plot } from "../Plot";
 
 const env = (s: ReturnType<typeof useStore.getState>) => s.model.env ?? DEFAULT_ENV;
@@ -46,6 +48,18 @@ export function ModelPanel() {
 function BuildSection() {
   const s = useStore();
   const res = s.field!.curves.filter((c) => c.family.startsWith("res") || /OHM/i.test(c.unit)).map((c) => c.mnemonic);
+  const fromFile = async () => {
+    const [x] = await openFile(".csv,.txt,.tsv");
+    if (!x) return;
+    try {
+      const d = readDepths(await x.text()).filter((z, i, a) => z > s.field!.top && z < s.field!.bottom && (i === 0 || z - a[i - 1] >= 0.25));
+      const cur = (m: string | null) => s.field!.curves.find((c) => c.mnemonic === m) ?? null;
+      if (!d.length) throw new Error("no depths inside the logged interval");
+      const m = bedMedians(d, cur(s.auto.rtCurve)!, cur(s.auto.rxoCurve), s.model.borehole);
+      s.setModel({ ...s.model, ...m });
+      s.setStatus(`Built ${m.beds.length} beds from the boundaries in ${x.name}`);
+    } catch (e) { s.setStatus(`Could not use ${x.name}: ${e instanceof Error ? e.message : e}`); }
+  };
   return (
     <Section title="Build beds from logs" open={!s.selectedBed}>
       <Grid>
@@ -59,6 +73,7 @@ function BuildSection() {
         <button className="primary" disabled={!s.auto.rtCurve} onClick={s.buildModelFromField}>Build beds</button>
         <button onClick={s.composeFromLogs} title="Shale volume, porosity and saturation from the interpretation, one median per bed">Fill beds from interpretation</button>
       </div>
+      <button className="link" disabled={!s.auto.rtCurve} onClick={fromFile} title="One depth on each line">Use boundaries from a file…</button>
       <Hint>Filling beds gives each one a rock and fluid makeup, so density, neutron, gamma ray and sonic can be simulated and compared with your logs.</Hint>
     </Section>
   );
@@ -142,7 +157,7 @@ function BedTable() {
   const s = useStore();
   return (
     <div className="scroll">
-      <table className="tbl"><thead><tr><th>#</th><th>Top (ft)</th><th>Rt</th><th>Rxo</th><th>ri (in)</th></tr></thead>
+      <table className="tbl"><thead><tr><th>#</th><th style={{ width: "34%" }}>Top (ft)</th><th>Rt</th><th>Rxo</th><th>ri (in)</th></tr></thead>
         <tbody>{s.model.beds.map((b, i) => <BedRow key={b.id} i={i} bed={b} top={i ? s.model.boundaries[i - 1] : null} on={i === s.selectedBed} />)}</tbody>
       </table>
     </div>
@@ -157,7 +172,7 @@ const BedRow = memo(function BedRow({ i, bed: b, top, on }: { i: number; bed: Be
     const mid = Number.isFinite(a) && Number.isFinite(z) ? (a + z) / 2 : Number.isFinite(a) ? a : z;
     if (Number.isFinite(mid) && (mid < v.top || mid > v.bottom)) st().setView({ top: mid - h / 2, bottom: mid + h / 2 });
   };
-  const n = (k: "rt" | "rxo" | "ri") => <Num value={b[k]} min={k === "ri" ? 0 : 0.01} disabled={!!b.comp && k !== "ri"} label={k} onStart={() => st().checkpoint()} onChange={(v) => st().updateBed(i, { [k]: v }, false)} />;
+  const n = (k: "rt" | "rxo" | "ri") => <Num value={b[k]} min={k === "ri" ? 0 : 0.01} disabled={!!b.comp && k !== "ri"} label={k} digits={3} onStart={() => st().checkpoint()} onChange={(v) => st().updateBed(i, { [k]: v }, false)} />;
   return (
     <tr className={on ? "sel" : ""} onClick={go}>
       <td>{i + 1}</td>

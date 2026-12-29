@@ -3,10 +3,11 @@ import { create } from "zustand";
 import { useStore, uid, type CurveInput, type FieldCurve } from "../../model/store";
 import { classify, robustRange } from "../../las/catalog";
 import { ROLES, type InputRole, type Zone } from "../../model/well";
-import { exportLas, readCore, readCurves, readSurvey } from "../../model/imports";
+import { exportLas, readCore, readCurves, readSurvey, readTops } from "../../model/imports";
 import { bestShift, clipRange, despike, gaussianFilter, meanFilter, medianFilter, medianStep, resample, shiftDepths, type Tie } from "../../petro/curveops";
 import { evaluate, FUNCTION_NAMES } from "../../petro/expr";
-import { gridOf, onGrid } from "../../model/interp";
+import { curveLookup, gridOf, onGrid, openExample } from "../../model/interp";
+import { deviationCurves, surveyFromCurves } from "../../model/attach";
 import { pickFiles, openAny } from "../App";
 import { Check, download, f, Field, Grid, Hint, Num, NumField, openFile, Pick, PickField, Section, sig, Tabs } from "../kit";
 import { Plot, span, type Line } from "../Plot";
@@ -22,7 +23,7 @@ export function DataPanel() {
         <Section title="Start">
           <Hint>Open a LAS 2.0 file or a CSV table with a depth column. Curves are recognized by name and unit, and placed on standard tracks. Files stay in your browser and are not uploaded.</Hint>
           <button className="primary full" onClick={pickFiles}>Open log file…</button>
-          <button className="full" onClick={s.loadExample}>Load the synthetic example well</button>
+          <button className="full" onClick={openExample}>Load the synthetic example well</button>
           <Hint>The example has calculated logs with noise, core plugs, formation pressures and a well survey, so every module can be tried without your own data.</Hint>
         </Section>
       </>
@@ -70,17 +71,16 @@ function CurvesSection() {
     <Section title="Curves" note={`${s.field!.curves.length}`}>
       <div className="scroll">
         <table className="tbl">
-          <thead><tr><th /><th>Curve</th><th>Unit</th><th>Track</th><th title="Middle value and the range that holds 98 % of samples">Range</th></tr></thead>
+          <thead><tr><th /><th>Curve</th><th>Track</th><th title="Middle value and the range that holds 98 % of samples">Range</th></tr></thead>
           {sets.map((k) => (
             <tbody key={k}>
-              <tr><th colSpan={5} className="grp">{k}</th></tr>
+              <tr><th colSpan={4} className="grp">{k}</th></tr>
               {s.field!.curves.filter((c) => (c.set ?? "Input") === k).map((c) => {
                 const d = s.display[`f:${c.mnemonic}`];
                 return (
                   <tr key={c.mnemonic} className={sel.includes(c.mnemonic) ? "sel" : ""}>
                     <td><input type="checkbox" aria-label={`Select ${c.mnemonic}`} checked={sel.includes(c.mnemonic)} onChange={(e) => set({ sel: e.target.checked ? [...sel, c.mnemonic] : sel.filter((x) => x !== c.mnemonic) })} /></td>
-                    <td title={[c.description, roleOf(c.mnemonic)].filter(Boolean).join(". Used as ")}><i className="swatch" style={{ background: d?.color }} />{c.mnemonic}</td>
-                    <td>{c.unit}</td>
+                    <td className="nm" title={[c.description, roleOf(c.mnemonic)].filter(Boolean).join(". Used as ")}><i className="swatch" style={{ background: d?.color }} />{c.mnemonic} <span className="dim">{c.unit.toLowerCase()}</span></td>
                     <td><Pick label={`Track of ${c.mnemonic}`} value={d?.track} empty="hidden" options={[...s.tracks.filter((t) => !t.kind || t.kind === "curves").map((t) => ({ id: t.id, name: t.title })), { id: "+", name: "New track" }]}
                       onChange={(v) => s.setDisplay(`f:${c.mnemonic}`, { track: v === "+" ? s.addTrack(c.mnemonic) : v || null })} /></td>
                     <td><Range c={c} /></td>
@@ -111,7 +111,7 @@ function CurvesSection() {
 }
 function Range({ c }: { c: FieldCurve }) {
   const r = useMemo(() => robustRange(c.values), [c.values]);
-  return <span className="dim">{r ? `${sig(r[0])} to ${sig(r[1])}` : "empty"}</span>;
+  return <span className="dim nowrap">{r ? `${sig(r[0], 2)} to ${sig(r[1], 2)}` : "empty"}</span>;
 }
 
 type Op = "median" | "mean" | "gauss" | "despike" | "clip" | "scale" | "norm" | "splice" | "shift" | "resample";
@@ -215,11 +215,7 @@ function CalcSection() {
   const run = () => {
     const g = gridOf(s)!;
     try {
-      const v = evaluate(src, g.length, (n) => {
-        if (/^(depth|md)$/i.test(n)) return g;
-        const c = s.field!.curves.find((x) => x.mnemonic === n) ?? s.field!.curves.find((x) => x.mnemonic.toUpperCase() === n.toUpperCase());
-        return c && onGrid(c, g);
-      });
+      const v = evaluate(src, g.length, curveLookup(s, g));
       const m = name.trim() || "NEW";
       if (s.field!.curves.some((c) => c.mnemonic === m && (c.set ?? "Input") === "Input")) throw new Error(`${m} is an original curve. Choose another name.`);
       s.addCurves("Calculated", [{ mnemonic: m, unit, description: src, values: v, depths: g, style: { track: s.display[`f:${m}`]?.track ?? s.addTrack(m) } }]);
@@ -245,6 +241,15 @@ function ZonesSection() {
     const st = useStore.getState();
     st.setZones([...st.zones, { id: uid("z"), name: `Zone ${st.zones.length + 1}`, top: Math.min(top, b), base: Math.max(top, b) }]);
   } } })) } });
+  const load = async () => {
+    const [x] = await openFile(".csv,.txt,.tsv");
+    if (!x) return;
+    try {
+      const t = readTops(await x.text(), s.field!.bottom);
+      s.setZones([...s.zones, ...t.map((z) => ({ ...z, id: uid("z") }))]);
+      s.setStatus(`Added ${t.length} zones from ${x.name}`);
+    } catch (e) { s.setStatus(`Could not read ${x.name}: ${e instanceof Error ? e.message : e}`); }
+  };
   return (
     <Section title="Zones" note={s.zones.length || "none"} open={s.zones.length > 0}>
       {s.zones.length > 0 && (
@@ -261,7 +266,8 @@ function ZonesSection() {
       )}
       <div className="row">
         <button onClick={add}>Add by clicking</button>
-        <button onClick={() => s.setZones([...s.zones, { id: uid("z"), name: `Zone ${s.zones.length + 1}`, top: +s.view.top.toFixed(1), base: +s.view.bottom.toFixed(1) }])}>Add visible interval</button>
+        <button title="Name, top and optionally base on each line" onClick={load}>Load tops…</button>
+        <button onClick={() => s.setZones([...s.zones, { id: uid("z"), name: `Zone ${s.zones.length + 1}`, top: +s.view.top.toFixed(1), base: +s.view.bottom.toFixed(1) }])}>Add visible</button>
       </div>
     </Section>
   );
@@ -285,6 +291,7 @@ function CoreSurvey() {
     } catch (e) { s.setStatus(`Could not read ${x.name}: ${e instanceof Error ? e.message : e}`); }
   };
   const [sh, setSh] = useState(0);
+  const dv = !s.survey && s.field ? deviationCurves(s.field.curves) : null;
   return (
     <Section title="Core and well path" note={`${s.core.length} plugs, ${s.survey?.stations.length ?? 0} stations`} open={false}>
       <div className="row">
@@ -294,6 +301,11 @@ function CoreSurvey() {
       {s.core.length > 0 && <div className="row">Move core by <Num value={sh} label="Core shift" onChange={setSh} /> ft
         <button onClick={() => { s.patch({ core: s.core.map((c) => ({ ...c, depth: c.depth + sh })) }); s.setStatus(`Moved core ${sh} ft`); }}>Move</button>
         <button className="link danger" onClick={() => s.patch({ core: [] })}>Remove</button></div>}
+      {dv && <button className="full" title="True vertical depth will count from the first logged depth" onClick={() => {
+        const st = surveyFromCurves(dv.dev, dv.azi);
+        s.setSurvey(st);
+        s.setStatus(`Well path from ${dv.dev.mnemonic}: ${st.length} stations. True vertical depth counts from ${f(st[0]?.md, 1)} ft`);
+      }}>Use deviation curve {dv.dev.mnemonic}</button>}
       {s.survey && <button className="link danger" onClick={() => s.setSurvey([])}>Remove survey</button>}
       <Hint>Tables need a header line. Core: depth, porosity, permeability, and optionally Sw and grain density. Survey: measured depth, inclination, azimuth. Write (m) in the depth header for metres. True vertical depth uses minimum curvature.</Hint>
     </Section>

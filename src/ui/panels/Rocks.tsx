@@ -184,7 +184,7 @@ export function RocksPlot() {
   const iso: Line[] = q.index === "winland" ? [0.5, 2, 5, 10, 20].map((r) => ({ x: ph, y: ph.map((p) => 10 ** ((Math.log10(r) - 0.732 + 0.864 * Math.log10(100 * p)) / 0.588)), tag: `${r} µm`, width: 1, dash: [4, 3] })) : [];
   return (
     <div className="stack">
-      <Plot select name="Core permeability-porosity" x={{ label: "Core porosity (v/v)", min: 0, max: 0.4 }} y={{ label: "Core permeability (mD)", min: 0.01, max: 10000, log: true }} points={groups.map((g) => ({ x: g.d.map((x) => x.phi), y: g.d.map((x) => x.k), depth: g.d.map((x) => x.depth), color: g.color, name: `${g.n} (${g.d.length})`, r: 3.8 }))} lines={iso} />
+      <Plot select height={420} name="Core permeability-porosity" x={{ label: "Core porosity (v/v)", min: 0, max: 0.4 }} y={{ label: "Core permeability (mD)", min: 0.01, max: 10000, log: true }} points={groups.map((g) => ({ x: g.d.map((x) => x.phi), y: g.d.map((x) => x.k), depth: g.d.map((x) => x.depth), color: g.color, name: `${g.n} (${g.d.length})`, r: 3.8 }))} lines={iso} />
       <button className="link" onClick={() => download("core_classes.csv", toCsv([["Depth (ft)", "Porosity", "Permeability (mD)", "Class"], ...c.map((x) => [x.depth, x.phi, x.k, x.cls !== undefined ? x.cls + 1 : null])]), "text/csv")}>Save core table with classes</button>
     </div>
   );

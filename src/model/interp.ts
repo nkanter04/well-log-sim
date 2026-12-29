@@ -36,6 +36,13 @@ export function gridOf(s: Pick<State, "field" | "interp">): A | null {
 }
 export const onGrid = (c: FieldCurve, grid: A): A => (c.depths === grid ? c.values : resample(c.depths, c.values, grid, 3));
 
+/** Curves by name for formulas, on one depth grid. */
+export const curveLookup = (s: Pick<State, "field">, g: A) => (n: string): A | undefined => {
+  if (/^(depth|md)$/i.test(n)) return g;
+  const c = s.field!.curves.find((x) => x.mnemonic === n) ?? s.field!.curves.find((x) => x.mnemonic.toUpperCase() === n.toUpperCase());
+  return c && onGrid(c, g);
+};
+
 export function inputs(s: Pick<State, "field" | "interp">): (InterpretInput & Partial<Record<InputRole, A>>) | null {
   const depth = gridOf(s);
   if (!depth) return null;
@@ -123,4 +130,12 @@ export function startLiveInterp() {
       if (useStore.getState().activeWell === s.activeWell) applyInterp();
     }, 60);
   });
+}
+
+/** The synthetic well, already interpreted, with beds that have a rock and fluid makeup. */
+export function openExample() {
+  useStore.getState().loadExample();
+  applyInterp();
+  useStore.getState().composeFromLogs();
+  useStore.setState({ past: [], future: [], status: "Loaded and interpreted the synthetic example: logs, core, pressures and a well survey" });
 }

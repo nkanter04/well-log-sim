@@ -11,6 +11,7 @@ import { DEFAULT_INTERPRET, DEFAULT_UNC, type InterpretParams } from "../petro/l
 import { tvdSurvey, type Station } from "../petro/curveops";
 import type { CoreSample, InputRole, InterpState, PressurePoint, Zone } from "./well";
 import type { ScriptResult } from "../script/run";
+import { attached } from "./attach";
 
 export interface SimResult {
   depths: Float64Array;
@@ -243,7 +244,18 @@ export const freshWell = (): WellData => ({
 
 /** Standard input curve for each interpretation role, from curve families. */
 function guessRoles(curves: FieldCurve[]): Partial<Record<InputRole, string>> {
-  const by = (f: Family) => curves.find((c) => c.family === f)?.mnemonic;
+  // A usual name wins, then the curve with the most data. Core measurements are never logs.
+  const USUAL: Partial<Record<Family, RegExp>> = {
+    gr: /^(GR|GRC?|GR_?EDTC|HSGR|SGR)$/, density: /^(RHOB|RHOZ|DEN|ZDEN|ROBB)$/, neutron: /^(NPHI|TNPH|NPOR|CNC?|TNPL)$/,
+  };
+  const logs = curves.filter((c) => !/CORE|^C(POR|PERM|SW)/i.test(c.mnemonic));
+  const n = new Map(logs.map((c) => [c, c.values.reduce((k, v) => k + (Number.isFinite(v) ? 1 : 0), 0)]));
+  const by = (f: Family) => {
+    const c = logs.filter((x) => x.family === f);
+    const most = Math.max(0, ...c.map((x) => n.get(x)!));
+    const full = c.filter((x) => n.get(x)! >= 0.8 * most);
+    return (full.find((x) => USUAL[f]?.test(x.mnemonic.toUpperCase())) ?? full[0])?.mnemonic;
+  };
   const nm = (re: RegExp) => curves.find((c) => re.test(c.mnemonic.toUpperCase()))?.mnemonic;
   const shear = nm(/^(DTS|DTSM|DT4S|DTSH)/);
   const o: Partial<Record<InputRole, string | undefined>> = {
@@ -448,11 +460,13 @@ export const useStore = create<State>((set, get) => ({
     const csh = c("CSH"), phie = c("PHIE"), sw = c("SW");
     if (!csh || !phie || !sw) return set({ status: "Run the interpretation first: beds take their makeup from CSH, PHIE and SW." });
     s.checkpoint();
-    const p = s.interp.base;
+    const base = s.interp.base;
     const classes = (s.model.classes ?? EXAMPLE_CLASSES).map((k) =>
-      k.model === "archie" ? k : { ...k, model: p.model, a: p.sw.a, m: p.sw.m, n: p.sw.n, rsh: p.sw.rsh, rshv: p.sw.rshv ?? p.sw.rsh, rwb: p.sw.rwb, qvsh: p.sw.qvsh });
+      k.model === "archie" ? k : { ...k, model: base.model, a: base.sw.a, m: base.sw.m, n: base.sw.n, rsh: base.sw.rsh, rshv: base.sw.rshv ?? base.sw.rsh, rwb: base.sw.rwb, qvsh: base.sw.qvsh });
     const beds = s.model.beds.map((b, i) => {
       const a = i ? s.model.boundaries[i - 1] : -Infinity, z = i < s.model.boundaries.length ? s.model.boundaries[i] : Infinity;
+      const own = s.zones.find((q) => (a + z) / 2 >= q.top && (a + z) / 2 < q.base);
+      const p = (own && s.interp.byZone[own.id]) || base;
       const med = (f: FieldCurve) => {
         const v: number[] = [];
         const edge = Math.min(0.75, (z - a) / 4);
@@ -471,7 +485,8 @@ export const useStore = create<State>((set, get) => ({
         ...DEFAULT_COMP, structure: lam ? "laminated" : "dispersed", csh: lam ? v : Math.min(v, phis), phis: v > 0.95 ? 0.2 : phis,
         phish: p.sw.phish, matrix, sw: swv, sxo: Math.max(swv, swv ** 0.2),
       };
-      return { ...b, comp, cls: v > 0.8 ? "sh" : "ss" };
+      const id = v > 0.8 ? "sh" : p.matrix === "sandstone" ? "ss" : "ls";
+      return { ...b, comp, cls: classes.some((k) => k.id === id) ? id : classes[0].id };
     });
     set({ model: derive({ ...s.model, beds, classes, env: { ...(s.model.env ?? DEFAULT_ENV), salinity: s.model.env?.salinity ?? 80000 } }), status: `Gave ${beds.length} beds a makeup from the interpretation` });
   },
@@ -587,10 +602,14 @@ export const useStore = create<State>((set, get) => ({
     w.survey = { stations: e.survey, path: tvdSurvey(e.survey) };
     w.zones = [
       { id: uid("z"), name: "Upper", top: 8626, base: 8744 },
-      { id: uid("z"), name: "Lower", top: 8804, base: 8935 },
+      { id: uid("z"), name: "Lower", top: 8794, base: 8930 },
     ];
+    const lime = { id: uid("z"), name: "Limestone", top: 8764, base: 8776 };
     w.model = { ...w.model, env: e.truth.env, classes: e.truth.classes, borehole: e.truth.borehole };
     w.interp.base = { ...w.interp.base, rhow: 1.02, rhoh: 0.72, iterate: true, sw: { ...w.interp.base.sw, phish: 0.12, rw: 0.034, tempF: 185 } };
+    // The limestone has its own grain properties and no shale model.
+    w.zones.splice(1, 0, lime);
+    w.interp.byZone = { [lime.id]: { ...w.interp.base, matrix: "limestone", rhoma: 2.71, dtma: 47.5, model: "archie" } };
     get().newWell(w);
     get().buildModelFromField();
     set({ status: "Loaded the synthetic example: logs, core, pressures and a well survey" });
@@ -628,13 +647,17 @@ export function wellFromLas(fileName: string, las: LasFile, tools: ToolSpec[]): 
   const display: Record<string, CurveDisplay> = baseDisplay(tools);
   const used = new Set<string>(["model", "ind", "shallow"]);
   for (const c of las.curves.slice(1)) {
-    // Skip all-null curves.
+    // Skip all-null curves and repeats of the depth column.
     if (!c.data.some((v) => Number.isFinite(v))) continue;
+    if (/^(DEPTH?|MD)(_?\d+)?$/i.test(c.mnemonic) && c.data.every((v, i) => !(Math.abs(v - depthCurve.data[i]) > 0.01))) continue;
     const st = styleFor(c.mnemonic, c.unit, c.description, c.data);
     curves.push({ mnemonic: c.mnemonic, unit: c.unit, description: c.description, family: st.family, depths, values: c.data, set: "Input" });
     display[`f:${c.mnemonic}`] = { track: st.track, color: st.color, min: st.min, max: st.max, log: st.log, width: 1.5 };
     if (st.track) used.add(st.track);
   }
+  // Core and pressure points become samples rather than broken lines.
+  const pts = attached(curves);
+  for (const m of pts.used) display[`f:${m}`] = { ...display[`f:${m}`], track: null };
   // One shared resistivity scale fitted to the data (field, model and simulated
   // curves must share it to be comparable): 1–99% range snapped to 1-2-5 steps,
   // at least two decades wide.
@@ -700,7 +723,7 @@ export function wellFromLas(fileName: string, las: LasFile, tools: ToolSpec[]): 
   const name = v && v.value && !/^unknown$/i.test(v.value) ? v.value : fileName.replace(/\.[^.]+$/, "");
   const w = freshWell();
   return {
-    ...w, name, header: [...las.well, ...las.params], field: { name: fileName, curves, top, bottom }, display, tracks, auto,
+    ...w, name, core: pts.core, pressures: pts.pressures, header: [...las.well, ...las.params], field: { name: fileName, curves, top, bottom }, display, tracks, auto,
     view: Number.isFinite(top) ? { top, bottom: Math.min(bottom, top + 300) } : w.view,
     interp: { ...w.interp, roles, base: guessParams(curves, roles) },
   };

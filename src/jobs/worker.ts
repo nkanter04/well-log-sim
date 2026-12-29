@@ -4,7 +4,7 @@ import { couplings, propagation, rhRvUniform, skinCorrected, type Layers } from 
 import { laterolog2d } from "../physics/laterolog2d";
 import { simulateWaveforms, stc } from "../physics/sonicWave";
 import { invertLayers, type LayerSetup } from "../inversion/layers";
-import { invertPoints, samplePoint, type JointLog, type JointSetup } from "../inversion/joint";
+import { blankJoint, invertPoints, samplePoint, type JointLog, type JointSetup } from "../inversion/joint";
 import { monteCarlo, type Cutoffs, type InterpretInput, type InterpretParams, type Uncertainty } from "../petro/logcalc";
 import type { EarthModel } from "../model/types";
 
@@ -82,8 +82,18 @@ export const JOBS = {
     const r = laterolog2d(a.model, a.depths, progress);
     return { LLD_2D: r.deep, LLS_2D: r.shallow };
   },
-  joint(a: { setup: JointSetup; data: Partial<Record<JointLog, A>>; n: number }, progress: Progress) {
-    return invertPoints(a.setup, a.data, a.n, progress);
+  joint(a: { parts: Array<{ setup: JointSetup; from: number; to: number }>; data: Partial<Record<JointLog, A>>; n: number; holdCsh?: A }, progress: Progress) {
+    // Each zone runs with its own parameters and is written into one result.
+    let out: ReturnType<typeof invertPoints> | null = null;
+    a.parts.forEach((q, k) => {
+      const cut = Object.fromEntries(Object.entries(a.data).map(([l, v]) => [l, v?.slice(q.from, q.to)]));
+      const r = invertPoints(q.setup, cut, q.to - q.from, (f) => progress((k + f) / a.parts.length), a.holdCsh?.slice(q.from, q.to));
+      if (!out) out = blankJoint(q.setup.logs, a.n);
+      const { fit, ...rest } = r;
+      for (const [key, v] of Object.entries(rest)) (out[key as "csh"] as A).set(v as A, q.from);
+      for (const [l, v] of Object.entries(fit)) out.fit[l as JointLog]!.set(v, q.from);
+    });
+    return out!;
   },
   jointSample(a: { setup: JointSetup; data: Partial<Record<JointLog, number>>; steps: number }) {
     return samplePoint(a.setup, a.data, a.steps);

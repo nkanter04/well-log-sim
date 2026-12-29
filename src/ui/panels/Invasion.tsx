@@ -28,7 +28,7 @@ export function InvasionPanel() {
   return (
     <>
       <Section title="Mud-filtrate invasion" note={c ? `bed ${i + 1}` : undefined}>
-        {!c && <p className="err">Select a bed with a rock makeup on the Model track.</p>}
+        {!c && <><p className="err">Select a bed with a rock makeup on the Model track.</p><button className="full" onClick={s.composeFromLogs}>Fill beds from interpretation</button></>}
         <Grid>
           <NumField label="Permeability" unit="mD" value={q.k} min={0.01} onChange={(v) => q.set({ k: v })} />
           <NumField label="Time" unit="days" value={q.days} min={0.01} max={60} onChange={(v) => q.set({ days: v })} />
