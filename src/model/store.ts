@@ -42,7 +42,7 @@ export interface CurveDisplay {
   width: number;
 }
 
-export type TrackKind = "curves" | "comp" | "volumes" | "classes" | "t2";
+export type TrackKind = "curves" | "comp" | "volumes" | "classes" | "t2" | "minerals";
 export interface Fill {
   /** Curve key, or an edge of the track. */
   a: string;
@@ -60,7 +60,7 @@ export interface TrackDef {
   width?: number;
 }
 
-export type ModuleId = "data" | "model" | "simulate" | "interpret" | "plots" | "invert" | "rocks" | "nmr" | "sonic" | "invasion" | "pores" | "testing" | "wells" | "script" | "help";
+export type ModuleId = "data" | "model" | "simulate" | "interpret" | "plots" | "invert" | "rocks" | "nmr" | "sonic" | "invasion" | "pores" | "testing" | "quality" | "minerals" | "flushed" | "mechanics" | "wells" | "script" | "help";
 
 /** T2 distributions for the image track: rows of 48 bins. */
 export interface T2Data { depths: Float64Array; dist: Float32Array }
@@ -261,7 +261,7 @@ export const freshWell = (): WellData => ({
 function guessRoles(curves: FieldCurve[]): Partial<Record<InputRole, string>> {
   // A usual name wins, then the curve with the most data. Core measurements are never logs.
   const USUAL: Partial<Record<Family, RegExp>> = {
-    gr: /^(GR|GRC?|GR_?EDTC|HSGR|SGR)$/, density: /^(RHOB|RHOZ|DEN|ZDEN|ROBB)$/, neutron: /^(NPHI|TNPH|NPOR|CNC?|TNPL)$/, caliper: /^(CALI?|[HL]CAL)$/,
+    gr: /^(GR|GRC?|GR_?EDTC|HSGR|SGR)$/, density: /^(RHOB|RHOZ|DEN|ZDEN|ROBB)$/, neutron: /^(NPHI|TNPH|NPOR|CNC?|TNPL)$/, resShallow: /^(RXOZ?|RXO8|MSFL|MLL)$/, caliper: /^(CALI?|[HL]CAL)$/,
   };
   const logs = curves.filter((c) => !/CORE|^C(POR|PERM|SW)/i.test(c.mnemonic));
   const n = new Map(logs.map((c) => [c, c.values.reduce((k, v) => k + (Number.isFinite(v) ? 1 : 0), 0)]));
@@ -278,7 +278,9 @@ function guessRoles(curves: FieldCurve[]): Partial<Record<InputRole, string>> {
   const o: Partial<Record<InputRole, string | undefined>> = {
     gr: by("gr"), rhob: by("density"), nphi: by("neutron"), pef: by("pe"), dts: shear,
     dt: curves.find((c) => c.family === "sonic" && c.mnemonic !== shear)?.mnemonic,
-    rt: by("resDeep") ?? by("resMedium") ?? res(/^R_?H(ORZ?)?(_.*|\d+)?$/), rv: res(/^R_?V(ERT)?(_.*|\d+)?$/), rxo: by("resShallow"), cali: by("caliper"),
+    rt: by("resDeep") ?? by("resMedium") ?? res(/^R_?H(ORZ?)?(_.*|\d+)?$/), rv: res(/^R_?V(ERT)?(_.*|\d+)?$/), rxo: by("resShallow"), cali: by("caliper") === nm(/^(BS|BIT)/) ? curves.find((c) => c.family === "caliper" && !/^(BS|BIT)/i.test(c.mnemonic))?.mnemonic : by("caliper"),
+    sp: by("sp"), bs: nm(/^(BS|BIT)(_|\d|$|SIZE)/), drho: by("densityCorr"),
+    th: nm(/^(H?THOR|TH|HTHO|THOR_.*)$/), u: nm(/^(H?URAN?|U|URAN_.*)$/), k: nm(/^(H?POTA|K|HFK|POTA_.*)$/),
   };
   // Names the user matched before win over the guesses.
   for (const c of logs) {
@@ -710,7 +712,7 @@ const HIDDEN: Record<Exclude<TrackView, "auto">, string[]> = {
   all: [], logs: [...MODEL_TRACKS, ...RESULT_TRACKS], results: [...MODEL_TRACKS, "shallow", "sonic", "spectral"], model: RESULT_TRACKS,
 };
 const VIEW_FOR: Partial<Record<ModuleId, Exclude<TrackView, "auto">>> = {
-  data: "logs", plots: "logs", interpret: "results", rocks: "results", testing: "results", wells: "results", model: "model", simulate: "model", invert: "all", nmr: "results", sonic: "all", invasion: "model",
+  data: "logs", plots: "logs", quality: "logs", minerals: "logs", mechanics: "logs", flushed: "results", interpret: "results", rocks: "results", testing: "results", wells: "results", model: "model", simulate: "model", invert: "all", nmr: "results", sonic: "all", invasion: "model",
 };
 interface Seen { trackView: TrackView; module: ModuleId; field: State["field"] }
 /** The view in force: the chosen one, or the one that suits the open module. */

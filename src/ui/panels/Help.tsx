@@ -9,7 +9,7 @@ export function HelpPanel() {
       <Section title="A first interpretation">
         <ol>
           <li>Open a log file. Curves are matched to gamma ray, density, neutron, resistivity and so on. Check the table under Data, Curves used, and choose any that were not found.</li>
-          <li>Look at the caliper and correct or blank bad hole before anything else.</li>
+          <li>In Log quality, flag bad hole and repair or leave out what it spoiled before anything else.</li>
           <li>In Interpret, read shale values from a thick shale, then find Rw in a clean water zone.</li>
           <li>Press Interpret. Results update as you change a value, and every change can be undone.</li>
           <li>Check it: core porosity, a Pickett plot, and the shale distribution plot.</li>
@@ -27,6 +27,42 @@ export function HelpPanel() {
           ["Effective and total", "Results give the shale-free part of bulk volume (PHIE, SW) and total values with bound water (PHIT, SWT). Compare core with the matching pair."],
           ["Shale beds", "Saturation is set to 1 where shale is above 90 % or shale-free porosity is below 1 %. The logs cannot resolve it there."],
           ["Hydrocarbon thickness", "Sum of porosity × (1 − Sw) × thickness, in true vertical feet when there is a survey."],
+        ]} />
+      </Section>
+      <Section title="Log quality" open={false}>
+        <T rows={[
+          ["Bad hole", "Flagged where the hole is much larger than the bit, where the density correction is large, or where the hole size changes quickly. A pad can still read badly in a hole that passes all three."],
+          ["Repair", "A straight-line fit to the other logs, learned only from good hole. The error shown comes from depth intervals left out of the fit, one at a time."],
+          ["Balancing wells", "Shifts and stretches a log so its low and high values in one interval match those in a reference well. Use it only on an interval you expect to be the same rock in both."],
+        ]} />
+      </Section>
+      <Section title="Minerals, clay and organic carbon" open={false}>
+        <T rows={[
+          ["Volumes", "Finds the set of volumes, none below zero and adding to one, that best explains the chosen logs. Each log is weighted by its noise. You need at least as many logs as unknown minerals."],
+          ["Misfit", "About 1 or less means the logs are explained to within their noise. A good fit does not prove the mineral list is right."],
+          ["Fluid", "Pores are filled with one fluid. Gas or light oil near the well shows up as extra porosity or as a poor fit."],
+          ["Matrix density and U, M-N", "Both remove most of the porosity effect, so points fall near their minerals. Gas and shale move them. Barite in the mud spoils the photoelectric log."],
+          ["Clay type", "Thorium over potassium. The limits are rules of thumb and overlap."],
+          ["Organic carbon", "The gap between resistivity and a porosity log, scaled by thermal maturity (LOM). It has meaning in source rock, not in reservoirs. The density-only curve was set up for the Bakken shale."],
+        ]} />
+      </Section>
+      <Section title="Water from SP, flushed zone and totals" open={false}>
+        <T rows={[
+          ["Rw from SP", "Full SP deflection between shale and a clean, thick water bed, with an ion activity correction for sodium chloride water. Not valid in oil-based mud. Fresh formation water often holds calcium or bicarbonate instead, and then this correction does not fit: take Rw from a water sample or a water zone."],
+          ["Flushed-zone saturation", "The same saturation model as Interpret, with filtrate in place of formation water."],
+          ["Movable hydrocarbon", "Porosity × (flushed-zone water saturation − deep water saturation). What remains is residual. This is displacement by filtrate, not a recovery factor."],
+          ["Hydrocarbon density", "The value that lets density and neutron agree on one porosity, using the flushed-zone saturation. Very sensitive to small log errors, so use the middle of many samples."],
+          ["Running totals", "Hydrocarbon thickness, storage and flow capacity added from the base up."],
+        ]} />
+      </Section>
+      <Section title="Mechanics" open={false}>
+        <T rows={[
+          ["Shear estimate", "Greenberg and Castagna trends for brine-filled rock, mixed by mineral volume, then Gassmann for hydrocarbon."],
+          ["Vertical stress", "Weight of the rock above. The density you assume above the first reading usually controls it."],
+          ["Pore pressure", "A constant gradient, or Eaton's method from sonic in shale against a normal compaction trend. Eaton misses pressure that did not come from fast burial."],
+          ["Horizontal stress", "Rock that cannot widen sideways, plus two tectonic strains to match a leak-off or minifrac test."],
+          ["Strength", "Published sonic trends for sandstone, shale and carbonate. Scatter in the source data is wide. Calibrate with core tests."],
+          ["Wall failure", "Mohr-Coulomb for a vertical well in linear elastic rock. Do not use it in an inclined well."],
         ]} />
       </Section>
       <Section title="Simulated logs" open={false}>
@@ -98,7 +134,7 @@ export function HelpPanel() {
       </Section>
       <Section title="References" open={false}>
         <ul className="refs">
-          {["Archie, 1942, Trans. AIME 146", "Poupon et al., 1954, laminated shaly sandstone; Poupon and Leveaux, 1971, Indonesia equation", "Simandoux, 1963; Waxman and Smits, 1968; Clavier et al., 1984, dual water; Juhasz, 1981", "Larionov, 1969; Stieber, 1970; Clavier et al., 1971, gamma-ray transforms", "Gaymard and Poupon, 1968, neutron-density in hydrocarbon rock", "Thomas and Stieber, 1975, shale distribution", "Doll, 1949; Moran and Kunz, 1962, induction response", "Batzle and Wang, 1992, fluid properties; Gassmann, 1951", "Kimball and Marzetta, 1984, slowness-time coherence", "Leverett, 1941; Brooks and Corey, 1964; Amaefule et al., 1993, flow units; Pittman, 1992, pore-throat radius", "Horner, 1951; Bourdet et al., 1989, pressure derivative"].map((r) => <li key={r}>{r}</li>)}
+          {["Archie, 1942, Trans. AIME 146", "Poupon et al., 1954, laminated shaly sandstone; Poupon and Leveaux, 1971, Indonesia equation", "Simandoux, 1963; Waxman and Smits, 1968; Clavier et al., 1984, dual water; Juhasz, 1981", "Larionov, 1969; Stieber, 1970; Clavier et al., 1971, gamma-ray transforms", "Gaymard and Poupon, 1968, neutron-density in hydrocarbon rock", "Thomas and Stieber, 1975, shale distribution", "Doll, 1949; Moran and Kunz, 1962, induction response", "Batzle and Wang, 1992, fluid properties; Gassmann, 1951", "Kimball and Marzetta, 1984, slowness-time coherence", "Leverett, 1941; Brooks and Corey, 1964; Amaefule et al., 1993, flow units; Pittman, 1992, pore-throat radius", "Kansas Geological Survey Open-File Report 95-1a, appendix A, Rw from SP", "Burke et al., 1969, M-N plot", "Passey et al., 1990; Schmoker and Hester, 1983, organic carbon", "Greenberg and Castagna, 1992, shear velocity; Goodway et al., 1997, lambda-rho", "Eaton, 1975, pore pressure; Chang et al., 2006, rock strength; Rickman et al., 2008, brittleness", "Horner, 1951; Bourdet et al., 1989, pressure derivative"].map((r) => <li key={r}>{r}</li>)}
         </ul>
       </Section>
     </div>

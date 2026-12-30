@@ -1,7 +1,7 @@
 // Importing awkward files, undo, and what the user is told.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ascending, curveVisible, trackVisible, useStore, viewNow, wellFromLas } from "./store";
-import { applyInterp, inputGaps, interpretNow, openExample, saturationGaps, startLiveInterp } from "./interp";
+import { applyInterp, inputGaps, inputs, interpretNow, openExample, saturationGaps, startLiveInterp } from "./interp";
 import { readCurves } from "./imports";
 import { DEFAULT_TOOLS } from "./types";
 import { classify, neutronMatrix, styleFor } from "../las/catalog";
@@ -30,6 +30,14 @@ describe("curve recognition", () => {
   it("prefers a caliper over the bit size", () => {
     const w = wellFromLas("t.las", las(["DEPT.F :", "BS.IN :", "HCAL.IN :"], (i) => [1000 + i, 8.5, 9]), DEFAULT_TOOLS)!;
     expect(w.interp.roles.cali).toBe("HCAL");
+  });
+  it("tells the quality and mineral inputs from the main ones in one file", () => {
+    const f = ["DEPT.F :", "GR.GAPI :", "RHOB.K/M3 :", "HDRA.K/M3 :", "NPHI.PU :", "AT10.OHMM :", "AT90.OHMM :", "RXOZ.OHMM :", "BS.IN :", "HCAL.IN :", "SP.MV :", "HTHO.PPM :", "HFK.% :"];
+    const w = wellFromLas("t.las", las(f, (i) => [1000 + i, 50, 2300, 20, 25, 5, 20, 4, 8.5, 9, -40, 6, 2]), DEFAULT_TOOLS)!;
+    expect(w.interp.roles).toMatchObject({ gr: "GR", rhob: "RHOB", drho: "HDRA", nphi: "NPHI", rt: "AT90", rxo: "RXOZ", bs: "BS", cali: "HCAL", sp: "SP", th: "HTHO", k: "HFK" });
+    S().loadField("t.las", las(f, (i) => [1000 + i, 50, 2300, 20, 25, 5, 20, 4, 8.5, 9, -40, 6, 2]));
+    const x = inputs(S())!;
+    expect([x.rhob![5], x.drho![5], x.nphi![5], x.k![5]].map((v) => +v.toFixed(3))).toEqual([2.3, 0.02, 0.25, 2]);
   });
   it("scales by the readings when units are missing", () => {
     expect(styleFor("NPHI", "", "", [20, 25, 30]).min).toBe(45);

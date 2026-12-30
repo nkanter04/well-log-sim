@@ -27,5 +27,5 @@ export const knownRole = (mnemonic: string): InputRole | undefined => {
 
 /** Curve family that goes with each use of a curve. */
 export const ROLE_FAMILY: Partial<Record<InputRole, Family>> = {
-  gr: "gr", rhob: "density", nphi: "neutron", pef: "pe", dt: "sonic", dts: "sonic", rt: "resDeep", rxo: "resShallow", cali: "caliper",
+  gr: "gr", rhob: "density", nphi: "neutron", pef: "pe", dt: "sonic", dts: "sonic", rt: "resDeep", rxo: "resShallow", cali: "caliper", sp: "sp", drho: "densityCorr",
 };

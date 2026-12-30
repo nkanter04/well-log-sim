@@ -23,18 +23,26 @@ import { PoresPanel, PoresPlot } from "./panels/Pores";
 import { TestingPanel, TestingPlot } from "./panels/Testing";
 import { WellsPanel, WellsView } from "./panels/Wells";
 import { ScriptPanel, ScriptPlot } from "./panels/Script";
+import { QualityPanel, QualityPlot } from "./panels/Quality";
+import { MineralsPanel, MineralsPlot } from "./panels/Minerals";
+import { FlushedPanel, FlushedPlot } from "./panels/Flushed";
+import { MechanicsPanel, MechanicsPlot } from "./panels/Mechanics";
 import { HelpPanel } from "./panels/Help";
 
 const MODULES: Array<{ id: ModuleId; name: string; panel: () => React.ReactNode; plot?: () => React.ReactNode }> = [
   { id: "data", name: "Data", panel: DataPanel, plot: DataPlot },
+  { id: "quality", name: "Log quality", panel: QualityPanel, plot: QualityPlot },
   { id: "model", name: "Model", panel: ModelPanel, plot: ModelPlot },
   { id: "simulate", name: "Simulate", panel: SimulatePanel },
   { id: "interpret", name: "Interpret", panel: InterpretPanel, plot: InterpretPlot },
+  { id: "minerals", name: "Minerals", panel: MineralsPanel, plot: MineralsPlot },
+  { id: "flushed", name: "Fluids", panel: FlushedPanel, plot: FlushedPlot },
   { id: "plots", name: "Crossplots", panel: PlotsPanel, plot: PlotsPlot },
   { id: "invert", name: "Invert", panel: InvertPanel, plot: InvertPlot },
   { id: "rocks", name: "Rock types", panel: RocksPanel, plot: RocksPlot },
   { id: "nmr", name: "NMR", panel: NmrPanel, plot: NmrPlot },
   { id: "sonic", name: "Sonic", panel: SonicPanel, plot: SonicPlot },
+  { id: "mechanics", name: "Mechanics", panel: MechanicsPanel, plot: MechanicsPlot },
   { id: "invasion", name: "Invasion", panel: InvasionPanel, plot: InvasionPlot },
   { id: "pores", name: "Pore scale", panel: PoresPanel, plot: PoresPlot },
   { id: "testing", name: "Pressure", panel: TestingPanel, plot: TestingPlot },

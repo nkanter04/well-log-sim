@@ -75,6 +75,26 @@ export function volumesPaint(csh?: FieldCurve, phie?: FieldCurve, sw?: FieldCurv
     });
   };
 }
+/** Stacked mineral, shale and pore volumes from the mineral solution (curves named V_<component>). */
+const V_ORDER = ["shale", ...Object.keys(MINERAL), "fluid"];
+const vColor = (id: string) => (id === "shale" ? FLUID.shale : id === "fluid" ? FLUID.water : MINERAL[id].color);
+export const mineralCurves = (cs: FieldCurve[]) => V_ORDER.flatMap((id) => { const c = cs.find((x) => x.mnemonic === `V_${id.toUpperCase()}`); return c ? [{ id, c }] : []; });
+export function mineralsPaint(cs: FieldCurve[]): Paint {
+  const v = mineralCurves(cs);
+  return (g, w, h, _y, depthAt) => {
+    if (v.length) rows(v[0].c.depths, h, depthAt, (i, y) => {
+      let x = 0;
+      for (const { id, c } of v) {
+        const f = c.values[i];
+        if (!Number.isFinite(f)) return;
+        g.fillStyle = vColor(id);
+        g.fillRect(x * w, y, f * w + 0.5, 1);
+        x += f;
+      }
+    });
+  };
+}
+export const mineralsLegend = (cs: FieldCurve[]) => <Key items={mineralCurves(cs).map(({ id }) => [id === "shale" ? "Shale" : id === "fluid" ? "Pores" : MINERAL[id].name, vColor(id)])} />;
 export function classesPaint(c: FieldCurve | undefined, names: Array<{ color: string }>): Paint {
   return (g, w, h, _y, depthAt) => {
     if (c) rows(c.depths, h, depthAt, (i, y) => {

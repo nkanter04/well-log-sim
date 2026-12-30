@@ -75,6 +75,9 @@ const openState = new Map<string, boolean>();
 export function Section(p: { title: ReactNode; note?: ReactNode; open?: boolean; children: ReactNode }) {
   const key = typeof p.title === "string" ? p.title : "";
   const [open, setOpen] = useState(openState.get(key) ?? p.open ?? true);
+  // A step that becomes possible while on screen unfolds.
+  const [was, setWas] = useState(p.open);
+  if (p.open !== was) { setWas(p.open); if (p.open) setOpen(true); }
   return (
     <details className="sec" open={open} onToggle={(e) => {
       const v = (e.currentTarget as HTMLDetailsElement).open;
