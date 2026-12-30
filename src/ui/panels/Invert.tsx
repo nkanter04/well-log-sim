@@ -100,7 +100,7 @@ function Joint() {
     st.addCurves("Joint inversion", j.setup.logs.map((l) => {
       const m = s.interp.roles[l === "dt" ? "dt" : l]!;
       const own = s.display[`f:${m}`];
-      return { mnemonic: `${m}_JFIT`, unit: units[l], description: `${m} recalculated from the joint inversion`, values: r.fit[l]!, depths: d, family: "other" as const, style: { ...own, track: null, color: "#111827", width: 1 } };
+      return { mnemonic: `${m}_JFIT`, unit: units[l], description: `${m} recalculated from the joint inversion`, values: r.fit[l]!, depths: d, family: "other" as const, style: { ...own, track: null, color: "#7b8794", width: 1 } };
     }));
   };
   const pickAt = () => s.patch({ pick: { label: "Click a depth to sample its uncertainty", done: async (z) => {
@@ -178,7 +178,7 @@ function Layers() {
     else {
       const v = depths.map((d) => r.value[bedIndexAt(s.model.boundaries, d) - first][0]);
       const own = s.display[`f:${q.curve}`];
-      st.addCurves("Bed inversion", [{ mnemonic: `${q.curve}_BED`, unit: s.field!.curves.find((x) => x.mnemonic === q.curve)!.unit, description: `${q.curve} with shoulder-bed smoothing removed`, values: v, depths, family: "other", style: { ...own, color: "#111827" } }]);
+      st.addCurves("Bed inversion", [{ mnemonic: `${q.curve}_BED`, unit: s.field!.curves.find((x) => x.mnemonic === q.curve)!.unit, description: `${q.curve} with shoulder-bed smoothing removed`, values: v, depths, family: "other", style: { ...own, color: "#7b8794" } }]);
     }
     q.set({ layer: { r, first, well: s.activeWell, tops: Array.from({ length: n }, (_, k) => bedSpan(s.model, first + k)), mode: q.mode } });
   };

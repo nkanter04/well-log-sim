@@ -54,7 +54,7 @@ export function SonicPanel() {
       const r = substituteFluid({ dtc: inp.dt![i], dts: inp.dts![i], rho: inp.rhob![i], phi: ph[i], ks }, wood(w, sw[i], h1), sw[i] * w.rho + (1 - sw[i]) * h1.rho, wood(w, q.sw2, h2), q.sw2 * w.rho + (1 - q.sw2) * h2.rho);
       a[i] = r.dtc; b[i] = r.dts; c[i] = r.rho;
     }
-    const like = (role: "dt" | "dts" | "rhob") => ({ ...s.display[`f:${s.interp.roles[role]}`], color: "#111827" });
+    const like = (role: "dt" | "dts" | "rhob") => ({ ...s.display[`f:${s.interp.roles[role]}`], color: "#7b8794" });
     s.addCurves("Fluid substitution", [
       { mnemonic: "DTC_FS", unit: "US/F", description: `Compressional slowness with Sw ${q.sw2}, hydrocarbon ${q.rho2} g/cc`, values: a, depths: inp.depth, style: like("dt") },
       { mnemonic: "DTS_FS", unit: "US/F", description: "Shear slowness after fluid substitution", values: b, depths: inp.depth, style: like("dts") },
