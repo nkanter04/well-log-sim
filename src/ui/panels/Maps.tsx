@@ -1,7 +1,7 @@
 // Maps, volumes and a 3D view of zones across wells.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { snapshot, useStore } from "../../model/store";
+import { snapshot, useStore, useWork } from "../../model/store";
 import type { WellHead } from "../../model/well";
 import { buildLayer, gridFor, place, PROPS, type Layer, type Prop, type Site } from "../../model/fieldmap";
 import { ACRE, contour, sample, standardGas, stockTankOil, type KrigeOptions } from "../../petro/surface";
@@ -28,7 +28,7 @@ const located = (h: WellHead | null): h is WellHead => !!h && Number.isFinite(h.
 
 /** Everything the panel and both views need, rebuilt only when wells or settings change. */
 export function useField(off: string[]) {
-  const s = useStore();
+  const s = useWork();
   const q = useMaps();
   const wells = useMemo(() => (s.wells.some((w) => w.id === s.activeWell) ? s.wells.map((w) => (w.id === s.activeWell ? { ...w, data: snapshot(s) } : w)) : [...s.wells, { id: s.activeWell, data: snapshot(s) }]).filter((w) => w.data.field),
     [s.wells, s.activeWell, s.field, s.zones, s.head, s.survey, s.interp.cut, s.name]);

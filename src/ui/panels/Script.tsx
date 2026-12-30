@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useStore } from "../../model/store";
+import { useStore, useWork } from "../../model/store";
 import { gridOf, onGrid } from "../../model/interp";
 import { runScript } from "../../script/run";
 import { download, Hint, openFile, Pick, Section } from "../kit";
@@ -24,7 +24,7 @@ add("BVW_S", map(i => phi[i] * sw[i]), "V/V", "Bulk volume of water");` },
 const useSc = create<{ i: number; busy: boolean; set: (p: object) => void }>((set) => ({ i: 0, busy: false, set }));
 
 export function ScriptPanel() {
-  const s = useStore();
+  const s = useWork();
   const { i, busy, set } = useSc();
   if (!s.field) return <NeedLogs />;
   const list = s.scripts;
@@ -73,7 +73,7 @@ export function ScriptPanel() {
   );
 }
 export function ScriptPlot() {
-  const s = useStore();
+  const s = useWork();
   const { i } = useSc();
   const cur = s.scripts[Math.min(i, s.scripts.length - 1)];
   if (!cur?.result) return <div className="empty">Output from your script appears here. New curves go on the tracks.</div>;

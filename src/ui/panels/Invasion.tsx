@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { useStore } from "../../model/store";
+import { useWork } from "../../model/store";
 import { DEFAULT_CLASSES, DEFAULT_ENV, rockProps } from "../../petro/compose";
 import { DEFAULT_KR, krh, krw, fracFlow, pcBC, simulateInvasion, type KrParams } from "../../physics/invasion";
 import { f, Grid, Hint, NumField, Section, sig } from "../kit";
@@ -10,7 +10,7 @@ interface VS { k: number; days: number; rate: number; muW: number; muH: number; 
 const useInvas = create<VS>((set) => ({ k: 200, days: 2, rate: 0.12, muW: 0.5, muH: 1.5, kr: { ...DEFAULT_KR }, set: (p) => set(p) }));
 
 function useProfile() {
-  const s = useStore();
+  const s = useWork();
   const q = useInvas();
   const i = s.selectedBed ?? s.model.beds.findIndex((b) => b.comp && b.comp.csh < 0.5);
   const b = i >= 0 ? s.model.beds[i] : undefined;

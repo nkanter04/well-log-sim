@@ -32,43 +32,60 @@ export interface CurveStyle {
 
 const has = (re: RegExp, s: string) => re.test(s);
 
+/** Mnemonic without the endings that files add to tell repeats and versions apart: "DTCO:2", "RHOZ_1", "GR.1". */
+export const baseName = (mnemonic: string) => mnemonic.toUpperCase().trim().replace(/\s+/g, "_").replace(/([A-Z0-9])(?:[:.]\d+|_(?:\d|COR|CORR|FINAL|FIN|ED|EDIT|EDITED|RAW|DS|SPL|SPLICED))$/, "$1");
+
+// Names used by the main logging companies, wireline and while drilling. Whole names only:
+// matching on beginnings puts, for example, RTBR with RT and RHOMAA with RHOB.
+const DEEP = /^(RIPD|I?LD|IL_?D|RILD|RD|R_?DEEP|RES_?D(EE)?P?|DEEP_?RES|LLD|LLHD|HLLD|HDLL|RLLD|RLLD1|RT|RT_HRLT|RTRUE|HRLT|HRLD|HDRS|HDRS?L|M2R9|M2RX|M4R[9X]|RDEP|RLA5|RIDPH|IDPH|IDL|ILD1|[AP]40H|A40L|P34H|RACE(L|H)M|RACECLM|RACELM|RPCE(L|H)M|RPCECHM|RPCEHM|SEDP|DDLL|LN|LAT)$/;
+const MEDIUM = /^(RIPM|ILM|IL_?M|RILM|RM|RMED|RES_?MED|RLA[34]|HMRS|HMRSL?|RIMPH|IMPH|M2R6|M2R3|M4R[36]|[AP]28H|[AP]22H|SEMP|IMER)$/;
+const SHALLOW = /^(RSFL|SFLU?|SFL[AC]|MSFL|MSFC|LLS|LLHS|HLLS|RLLS|RXO|RXOZ|RXO8|RXOI|M2R1|M2R2|M4R[12]|MLL|MCFL|RSHAL|R_?SHAL(LOW)?|RS|RES_?S(HAL(LOW)?)?|RLA[12]|LL3|LL8|SN|[AP]1[06]H|RPCESHM|SESP|SEXP|MINV|MNOR|PROX)$/;
+/** Array induction curves carry their depth of investigation in inches. */
+const ARRAY = /^(?:A(?:T|HT|E|F|O|HO|HF|HE|IT)?|R(?:T|O|F))_?(10|20|30|60|90)$/;
+
 export function classify(mnemonic: string, unit: string, description = ""): Family {
-  const m = mnemonic.toUpperCase().trim();
+  const m = baseName(mnemonic);
   const u = unit.toUpperCase().replace(/[^A-Z0-9/%]/g, "");
   const d = description.toUpperCase();
+  const bare = u === "" || /^(NONE|UNKNOWN|N\/A|UNITLESS)$/.test(u);
 
   if (has(/^RWA/, m) || d.includes("RWA")) return "resOther";
-  if (u.includes("OHM")) {
-    // Exact mnemonics (prefix matching misfiles e.g. RTBR as RT).
-    if (has(/^(RIPD|ILD|RILD|RD|LLD|RLLD|RT|AT90|AHT90|AF90|AO90|M2R9|M2RX|RDEP|RLA5|HDRS|RIDPH|IDPH|ILD1|RLLD1)$/, m) || d.includes("DEEP"))
-      return "resDeep";
-    if (has(/^(RIPM|ILM|RILM|RM|AT60|AT30|AHT60|AHT30|AF60|AF30|M2R6|M2R3|RMED|RLA3|HMRS|RIMPH|IMPH)$/, m) || d.includes("MEDIUM"))
-      return "resMedium";
-    if (
-      has(/^(RSFL|SFL|SFLU|MSFL|LLS|RLLS|RXO|RXOZ|RXO8|AT10|AT20|AHT10|AHT20|M2R1|M2R2|MLL|RSHAL|RLA1)$/, m) ||
-      d.includes("SHALLOW") ||
-      d.includes("FLUSHED") ||
-      d.includes("SPHERICALLY") ||
-      d.includes("MICRO")
-    )
-      return "resShallow";
-    return "resOther";
+  const ohm = u.includes("OHM") || /[Ωω]/i.test(unit);
+  if (ohm || bare) {
+    const arr = ARRAY.exec(m);
+    if (arr) return +arr[1] >= 90 ? "resDeep" : +arr[1] >= 30 ? "resMedium" : "resShallow";
+    if (has(DEEP, m) || (ohm && has(/\bDEEP\b|\bTRUE\b/, d))) return "resDeep";
+    if (has(MEDIUM, m) || (ohm && d.includes("MEDIUM"))) return "resMedium";
+    if (has(SHALLOW, m) || (ohm && has(/SHALLOW|FLUSHED|SPHERICALLY|MICRO/, d))) return "resShallow";
   }
+  if (ohm) return "resOther";
   if (u.includes("MMHO") || u.includes("MS/M") || has(/^(CIPD|CILD|CIPM|CILM|COND)/, m)) return "conductivity";
-  if (has(/^(GR|SGR|CGR|GRC|HSGR|HCGR|GRD|GRS|ECGR)$/, m) || (u === "API" && has(/^GR/, m))) return "gr";
+  if (has(/^(E?GR|SGR|CGR|GRC|HSGR|HCGR|GRD|GRS|ECGR|GRGC|HGR|NGT|GAM(MA)?(_?RAY)?|GRAFM|DGRCC?|SGRC|GRMA?|GR_?EDTC|EHGR|GRCO)$/, m) || (has(/^G?API$/, u) && has(/^GR|GR$/, m))) return "gr";
   if (has(/^(KTH|POTA|THOR|URAN|^K$|TH$|U$|RTHK|RTHU|RUK)/, m) || m === "K" || m === "TH" || m === "U") return "spectral";
-  if (has(/^SP/, m) && (u === "MV" || u === "")) return "sp";
-  if (has(/^(CAL|CALI|HCAL|C13|C24|CALX|CALY|BS)/, m) || (u === "IN" && has(/^C/, m))) return "caliper";
-  if (has(/^(ZCOR|DRHO|HDRA|DCOR)/, m)) return "densityCorr";
-  if (has(/^(RHOB|ZDEN|DEN|RHOZ|ZDNC|DENS|RHO8|BDEL)/, m) || u === "G/C3" || u === "G/CC" || u === "GCC" || u === "K/M3")
-    return "density";
-  if (has(/^(NPHI|CNCF|CNC|CN|NPOR|TNPH|NPHS|NPLS|NPSS|APLC|PHIN|CNPOR|CNLS|NPHIL)/, m)) return "neutron";
-  if (has(/^(PE|PEF|PEFZ|PEFL|PDPE)$/, m) || u === "BARN" || u === "B/E") return "pe";
+  if (has(/^S?SP/, m) && (u === "MV" || u === "")) return "sp";
+  if (has(/^(CAL|CALI|HCAL|LCAL|C13|C24|CALX|CALY|BS$|BIT)/, m) || (u === "IN" && has(/^C/, m))) return "caliper";
+  if (has(/^(ZCOR|DRHO|DRHB|DRH|HDRA|DCOR|DENC|DCORR)/, m)) return "densityCorr";
+  const gcc = has(/^(G|GM|GR|GRAMS?)\/(C3|CC|CM3)$|^GCC$|^KG?\/M3$/, u);
+  // Grain, matrix, fluid and mud densities share the unit but are not the bulk density log.
+  const notBulk = has(/^(RHOM|RHOG|RHGA|RGA|UMA|RHOF|RHF|RHOH|RHOW|MUD|MW|ECD|CGD|GD$|GRAIN)/, m);
+  if (!notBulk && (has(/^(RHOB|ZDEN|DEN|RHOZ|ZDNC|RHO8|BDEL|ROBB|NRHB|SBD2|SBDC|BDC[MX]?$|RHO$)/, m) || (gcc && !has(/GRAIN|MATRIX|FLUID|MUD/, d)))) return "density";
+  if (has(/^(NPHI|CNCF|CNC|CN|NPOR|TNPH|NPHS|NPLS|NPSS|APLC|PHIN|CNPOR|CNLS|CNSS|TNP[LSDB]|NPR[LSD]|HNPO|NPHZ|NEU(T|TRON)?(_?POR)?$|BPHI|TNPR)/, m)) return "neutron";
+  if (has(/^(PE|PEF|PEF[ZL8ABS]|PDPE|PEB|DPEF?|SPEF)$/, m) || u === "BARN" || u === "B/E" || u === "BARNS/ELECTRON") return "pe";
   // Sonic needs a slowness unit or a sonic-like description (DT24 here is a temperature).
   const sonicDesc = /SONIC|SLOWNESS|TRANSIT|COMPRESSIONAL|SHEAR|ACOUSTIC/.test(d);
-  if (has(/^(DT|DTC|DTCO|AC|DTSM|DTS|DT4P|DT4S)$/, m) && (u.includes("US") || sonicDesc) && !d.includes("TEMP")) return "sonic";
-  if ((u === "US/F" || u === "US/FT" || u === "US/M") && !d.includes("TEMP")) return "sonic";
+  const slow = has(/^(US|USEC|S|MICS|MSEC)\/(F|FT|M)$/, u);
+  if (has(/^(DT|DTC|DTCO|AC|DTSM|DTS|DT4P|DT4S|DTL[NF]|DTP|DTCR|BDTC|DTCOMP|DTSH|MSTT)$/, m) && (slow || u.includes("US") || bare || sonicDesc) && !d.includes("TEMP")) return "sonic";
+  if (slow && !d.includes("TEMP")) return "sonic";
   return "other";
+}
+
+/** Matrix the neutron curve was scaled in, when its name or description says so. */
+export function neutronMatrix(mnemonic: string, description = ""): "sandstone" | "limestone" | "dolomite" | null {
+  const m = mnemonic.toUpperCase(), d = description.toUpperCase();
+  if (/^(NPSS|CNSS|TNPS|NPRS|NPHS)/.test(m) || /_(SS|SAND|SST)$/.test(m) || /SANDSTONE|\bSAND\b/.test(d)) return "sandstone";
+  if (/^(NPDO|TNPD|NPRD)/.test(m) || /_(DOL|DOLO)$/.test(m) || /DOLOMITE/.test(d)) return "dolomite";
+  if (/^(NPLS|CNLS|TNPL|NPRL|NPHL)/.test(m) || /_(LS|LIME|LIM)$/.test(m) || /LIMESTONE|\bLIME\b/.test(d)) return "limestone";
+  return null;
 }
 
 const STYLE: Record<Family, Omit<CurveStyle, "family">> = {
@@ -113,14 +130,19 @@ function niceRound(x: number, up: boolean): number {
 export function styleFor(mnemonic: string, unit: string, description: string, values: ArrayLike<number>): CurveStyle {
   const family = classify(mnemonic, unit, description);
   const s = { family, ...STYLE[family] };
-  const u = unit.toUpperCase();
-  if (family === "neutron" && (u.includes("PU") || u.includes("%"))) {
+  const u = unit.toUpperCase().replace(/\s/g, "");
+  const mid = () => robustRange(values, 0.5, 0.5)?.[0] ?? 0;
+  if (family === "neutron" && (u.includes("PU") || u.includes("%") || mid() > 1.5)) {
     s.min = 45;
     s.max = -15;
   }
-  if (family === "density" && u.includes("K/M3")) {
+  if (family === "density" && (/KG?\/M3/.test(u) || mid() > 100)) {
     s.min = 1950;
     s.max = 2950;
+  }
+  if (family === "sonic" && /\/M$/.test(u)) {
+    s.min = 460;
+    s.max = 130;
   }
   if (family === "sp" || family === "other" || family === "spectral" || family === "conductivity") {
     const r = robustRange(values);
@@ -132,6 +154,9 @@ export function styleFor(mnemonic: string, unit: string, description: string, va
   }
   return s;
 }
+
+/** Standard look of a family, for a curve whose own name says nothing. */
+export const familyStyle = (family: Family): CurveStyle => ({ family, ...STYLE[family] });
 
 export const TRACK_TITLES: Record<TrackId, string> = {
   corr: "GR · SP · Caliper",

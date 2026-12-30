@@ -1,10 +1,12 @@
+import { useMemo } from "react";
 import { create } from "zustand";
-import { useStore, type FieldCurve } from "../../model/store";
-import { applyInterp, inputs, paramsAt, payTable, toStandard, tvdOf } from "../../model/interp";
+import { useStore, useWork } from "../../model/store";
+import { inputGaps, inputs, interpretNow, openExample, paramsAt, payTable, saturationGaps, toStandard, tvdOf } from "../../model/interp";
 import { arps, formationTemp, rwFromSalinity, salinityFromRw } from "../../petro/fluids";
 import { VSH_METHODS, type InterpretParams, type monteCarlo } from "../../petro/logcalc";
 import { SW_MODELS, type SwParams } from "../../petro/saturation";
 import { tryJob } from "../../jobs/client";
+import { pickFiles } from "../App";
 import { Check, download, f, Field, Grid, Hint, Num, NumField, PickField, Section, sig, toCsv } from "../kit";
 import { Plot, span } from "../Plot";
 
@@ -13,16 +15,8 @@ const useInt = create<{ zone: string; runs: number; mc: Record<string, { name: s
 const MATS = [{ id: "sandstone", name: "Sandstone" }, { id: "limestone", name: "Limestone" }, { id: "dolomite", name: "Dolomite" }];
 const GRAIN = { sandstone: [2.65, 55.5], limestone: [2.71, 47.5], dolomite: [2.87, 43.5] } as const;
 
-/** Share of samples with a porosity but no saturation that satisfies the model. */
-function noAnswer(cs: FieldCurve[]) {
-  const ph = cs.find((c) => c.mnemonic === "PHIE")?.values, sw = cs.find((c) => c.mnemonic === "SW")?.values;
-  if (!ph || !sw) return 0;
-  let n = 0, bad = 0;
-  ph.forEach((v, i) => { if (Number.isFinite(v)) { n++; if (!Number.isFinite(sw[i])) bad++; } });
-  return n ? bad / n : 0;
-}
 export function InterpretPanel() {
-  const s = useStore();
+  const s = useWork();
   const { zone, set } = useInt();
   if (!s.field) return <NeedLogs />;
   const z = s.zones.find((x) => x.id === zone) ?? null;
@@ -32,9 +26,10 @@ export function InterpretPanel() {
   const sw = (q: Partial<SwParams>) => up({ sw: { ...p.sw, ...q } });
   const ran = s.field.curves.some((c) => c.mnemonic === "PHIE");
   const lam = p.model === "laminated";
-  const gap = noAnswer(s.field.curves);
+  const sat = useMemo(() => saturationGaps(s), [s.field, s.interp.roles]);
   const r = s.interp.roles;
-  const missing = [!r.rt && "deep resistivity", p.shaleFrom === "gr" && !r.gr && "gamma ray", p.porosity === "nd" && !(r.rhob || r.nphi) && "density or neutron", p.porosity === "sonic" && !r.dt && "sonic", p.shaleFrom === "rhrv" && !r.rv && "vertical resistivity"].filter(Boolean);
+  const gaps = useMemo(() => inputGaps(s, p), [s.field, s.interp.roles, p]);
+  const pct = (x: number) => (x < 0.995 ? (x * 100).toFixed(0) : "100");
   const pickShale = () => s.patch({ pick: { label: "Click in the middle of a thick, clean shale", done: (d) => {
     const i = inputs(useStore.getState());
     if (!i) return;
@@ -73,10 +68,17 @@ export function InterpretPanel() {
         <PickField label="For" value={z?.id ?? "all"} options={[{ id: "all", name: "Whole well (default)" }, ...s.zones.map((x) => ({ id: x.id, name: `${x.name}${s.interp.byZone[x.id] ? " (own values)" : ""}` }))]} onChange={(v) => set({ zone: v })} />
         {z && !own && <Hint>{z.name} uses the whole-well values. Changing anything here gives it its own set.</Hint>}
         {own && <button className="link" onClick={() => { const { [z!.id]: _, ...q } = s.interp.byZone; s.setInterp({ byZone: q }); }}>Go back to whole-well values</button>}
-        {missing.length > 0 && <p className="err">Missing: {missing.join(", ")}. Set the curves under Data.</p>}
-        <button className="primary full" onClick={() => (applyInterp() ? s.setStatus("Interpretation updated") : s.setStatus("No usable curves"))}>{ran ? "Recalculate" : "Run interpretation"}</button>
+        {gaps.map((g) => (
+          <div key={g.role} className="gap">
+            <p className="err">{g.text}</p>
+            {g.missing && <PickField label="Use this curve" value="" empty="Choose a curve…" options={s.field!.curves.filter((c) => (c.set ?? "Input") !== "Interpretation").map((c) => ({ id: c.mnemonic, name: `${c.mnemonic}${c.unit ? ` (${c.unit})` : ""}` }))} onChange={(v) => v && s.setRole(g.role, v)} />}
+          </div>
+        ))}
+        {p.grClean === p.grShale && p.shaleFrom === "gr" && <p className="err">Clean and shale gamma ray are the same number, so shale volume cannot be calculated.</p>}
+        <button className="primary full" onClick={interpretNow}>{ran ? "Recalculate" : "Run interpretation"}</button>
         {ran && <Check label="Update results while I change values" checked={s.interp.live} onChange={(v) => s.setInterp({ live: v })} />}
-        {gap > 0.02 && <p className="err">No saturation for {(gap * 100).toFixed(0)} % of samples{lam ? ". Resistivity there is higher than this much shale allows. Shale volume is too high, shale resistivity too low, or the shale is not laminated. In a deviated well, use horizontal resistivity (Rh)." : "."}</p>}
+        {sat.noRt > 0.02 && <p className="err">No saturation for {pct(sat.noRt)} % of samples because deep resistivity has no reading there.</p>}
+        {sat.noAnswer > 0.02 && <p className="err">No saturation for {pct(sat.noAnswer)} % of samples{lam ? ". Resistivity there is higher than this much shale allows. Shale volume is too high, shale resistivity too low, or the shale is not laminated. In a deviated well, use horizontal resistivity (Rh)." : " because the saturation model has no solution with these values."}</p>}
       </Section>
 
       <Section title="1. Shale volume">
@@ -129,7 +131,7 @@ export function InterpretPanel() {
         <button className="full" onClick={pickWater}>Find Rw in a water zone</button>
         <Check label="Correct Rw for temperature with depth" checked={p.tempCorrect} onChange={(v) => up({ tempCorrect: v })} />
         {p.tempCorrect && <Grid><NumField label="Surface" unit="°F" value={p.surfF} onChange={(v) => up({ surfF: v })} /><NumField label="Gradient" unit="°F/100 ft" value={p.gradF} onChange={(v) => up({ gradF: v })} /></Grid>}
-        {p.tempCorrect && <Hint>At {f((s.view.top + s.view.bottom) / 2, 0)} ft: {f(formationTemp((s.view.top + s.view.bottom) / 2, p.surfF, p.gradF), 0)} °F, Rw {sig(arps(p.sw.rw, p.rwTempF, formationTemp((s.view.top + s.view.bottom) / 2, p.surfF, p.gradF)))} Ω·m.</Hint>}
+        {p.tempCorrect && <TempHint p={p} />}
       </Section>
 
       <Section title="4. Permeability" open={false}>
@@ -152,13 +154,19 @@ export function InterpretPanel() {
     </>
   );
 }
-export const NeedLogs = () => <Section title="No logs yet"><Hint>Open a log file or load the synthetic example under Data.</Hint><button className="full" onClick={() => useStore.getState().loadExample()}>Load the example well</button></Section>;
+/** Rw at the depth in view. Separate, so that scrolling redraws only this line. */
+function TempHint({ p }: { p: InterpretParams }) {
+  const mid = useStore((s) => Math.round((s.view.top + s.view.bottom) / 2));
+  const T = formationTemp(mid, p.surfF, p.gradF);
+  return <Hint>At {mid} ft: {f(T, 0)} °F, Rw {sig(arps(p.sw.rw, p.rwTempF, T))} Ω·m.</Hint>;
+}
+export const NeedLogs = () => <Section title="No logs yet"><Hint>Open a log file, or use the synthetic example.</Hint><button className="primary full" onClick={pickFiles}>Open log file…</button><button className="full" onClick={openExample}>Load the example well</button></Section>;
 
 function PaySection() {
-  const s = useStore();
+  const s = useWork();
   const { runs, set } = useInt();
   const c = s.interp.cut, u = s.interp.unc;
-  const rows = payTable(s);
+  const rows = useMemo(() => payTable(s), [s.field, s.zones, s.survey, s.interp.cut]);
   const cut = (q: Partial<typeof c>) => s.setInterp({ cut: { ...c, ...q } });
   const unc = (q: Partial<typeof u>) => s.setInterp({ unc: { ...u, ...q } });
   const run = async () => {
@@ -205,7 +213,7 @@ function PaySection() {
 }
 
 export function InterpretPlot() {
-  const s = useStore();
+  const s = useWork();
   const { mc, mcWell } = useInt();
   if (!s.field?.curves.some((c) => c.mnemonic === "PHIE")) return <div className="empty">Run the interpretation to see how it compares with core and what the net pay looks like.</div>;
   const phie = s.field.curves.find((c) => c.mnemonic === "PHIE")!, phit = s.field.curves.find((c) => c.mnemonic === "PHIT")!, csh = s.field.curves.find((c) => c.mnemonic === "CSH")!;
@@ -236,3 +244,8 @@ export function InterpretPlot() {
   );
 }
 export { toStandard };
+/** There is something to plot: results with core beside them, or an uncertainty run. */
+export const useInterpretPlotReady = () => {
+  const mc = useInt((q) => Object.keys(q.mc).length > 0);
+  return useStore((s) => mc || (s.core.length > 0 && !!s.field?.curves.some((c) => c.mnemonic === "PHIE")));
+};

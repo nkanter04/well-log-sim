@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useStore, uid } from "../../model/store";
+import { useStore, useWork, uid } from "../../model/store";
 import { gridOf, inputs, onGrid, paramsAt, PHI_TRACK, SW_TRACK, zoneAt } from "../../model/interp";
 import type { InterpretParams } from "../../petro/logcalc";
 import { JOINT_LOGS, MIN_PHIE, type JointLog, type JointSetup, type samplePoint } from "../../inversion/joint";
@@ -26,7 +26,7 @@ const useInv = create<IS & { set: (p: Partial<IS>) => void }>((set) => ({
 }));
 
 export function InvertPanel() {
-  const s = useStore();
+  const s = useWork();
   const q = useInv();
   if (!s.field) return <NeedLogs />;
   return (
@@ -57,7 +57,7 @@ function setupJoint(p: InterpretParams): { setup: JointSetup; data: Partial<Reco
   };
 }
 function Joint() {
-  const s = useStore();
+  const s = useWork();
   const q = useInv();
   const i = inputs(s)!;
   const avail = { rhob: i.rhob, nphi: i.nphi, gr: i.gr, pef: i.pef, dt: i.dt, rt: i.rt, rv: i.rv };
@@ -200,7 +200,7 @@ function Layers() {
 }
 
 export function InvertPlot() {
-  const s = useStore();
+  const s = useWork();
   const { tab, layer, sample } = useInv();
   if (tab === "layers") {
     if (!layer || layer.well !== s.activeWell) return <div className="empty">Run a bed inversion to see each bed's values and how the fit improved.</div>;

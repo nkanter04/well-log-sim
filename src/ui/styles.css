@@ -184,7 +184,7 @@ input[type="color"] { width: 22px; height: 18px; padding: 0; border: 1px solid v
 
 /* ---- workspace ---- */
 .main { position: relative; }
-.toolbar select { width: auto; max-width: 220px; flex: 0 0 auto; }
+.toolbar select { width: auto; max-width: 170px; flex: 0 0 auto; }
 .toolbar { flex-wrap: nowrap; overflow-x: auto; }
 .rail { flex: 0 0 96px; display: flex; flex-direction: column; gap: 1px; padding: 6px; background: var(--bg); border-right: 1px solid var(--border); overflow-y: auto; }
 .rail button { white-space: nowrap; border: none; background: none; text-align: left; padding: 6px 8px; border-radius: 6px; font-size: 12.5px; }
@@ -311,3 +311,15 @@ button.track-title:hover { color: var(--accent); }
 .keys span { display: inline-flex; align-items: center; gap: 6px; }
 .keys i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .pad { padding: 0 14px 10px; }
+
+.problem { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 40; max-width: min(640px, 92vw); display: flex; align-items: baseline; gap: 14px; padding: 10px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--danger); border-left-width: 5px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2); }
+.problem span { overflow-wrap: anywhere; }
+.gap { margin-top: 8px; }
+.gap .err { margin: 0; }
+.roles td:first-child { white-space: nowrap; }
+.roles select { width: 100%; }
+.row .recent { flex: 1 1 0; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.curve-head.empty { padding: 0; margin: 0; max-width: none; text-align: left; }
+/* Narrow tracks give the room to the curve's name. */
+.track-head { container-type: inline-size; }
+@container (max-width: 125px) { .curve-head em { display: none; } .curve-head .curve-name i { flex-basis: 5px; height: 8px; } .curve-head, .curve-name { gap: 2px; } }

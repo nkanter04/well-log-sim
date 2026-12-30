@@ -50,11 +50,49 @@ function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLSh
   return sh;
 }
 
-interface Uploaded {
+interface Buf {
   vao: WebGLVertexArrayObject;
   buf: WebGLBuffer;
   n: number;
+}
+interface Uploaded extends Buf {
   data: Float32Array;
+  /** Depths never decrease, so a visible part can be found by bisection. */
+  sorted: boolean;
+  /** Thinned copies by number of samples in each step. */
+  levels: Map<number, Buf>;
+}
+
+/** First point at or below depth y, for points sorted by depth. */
+export function firstAt(points: Float32Array, y: number): number {
+  let lo = 0, hi = points.length / 2;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (points[2 * m + 1] < y) lo = m + 1;
+    else hi = m;
+  }
+  return lo;
+}
+/**
+ * Two points for every `step` samples: the smallest and the largest reading, in depth order.
+ * Drawn when many samples share a pixel row, so no peak disappears.
+ */
+export function thin(points: Float32Array, step: number): Float32Array {
+  const n = points.length / 2, m = Math.ceil(n / step);
+  const out = new Float32Array(4 * m);
+  for (let k = 0; k < m; k++) {
+    let a = -1, b = -1;
+    const end = Math.min(n, (k + 1) * step);
+    for (let i = k * step; i < end; i++) {
+      const x = points[2 * i];
+      if (x > 1e29) continue;
+      if (a < 0 || x < points[2 * a]) a = i;
+      if (b < 0 || x > points[2 * b]) b = i;
+    }
+    const p = a < 0 ? k * step : Math.min(a, b), q = a < 0 ? end - 1 : Math.max(a, b);
+    out.set([points[2 * p], points[2 * p + 1], points[2 * q], points[2 * q + 1]], 4 * k);
+  }
+  return out;
 }
 
 export class LineRenderer {
@@ -83,29 +121,39 @@ export class LineRenderer {
     };
   }
 
-  private upload(s: LineSeries): Uploaded {
+  private buffer(): Buf {
     const gl = this.gl;
+    const vao = gl.createVertexArray()!;
+    const buf = gl.createBuffer()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    for (const l of [this.loc.a, this.loc.b]) {
+      gl.enableVertexAttribArray(l);
+      gl.vertexAttribDivisor(l, 1);
+    }
+    gl.bindVertexArray(null);
+    return { vao, buf, n: 0 };
+  }
+  private fill(b: Buf, points: Float32Array) {
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, b.buf);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, points, this.gl.DYNAMIC_DRAW);
+    b.n = points.length / 2;
+  }
+  private free(b: Buf) {
+    this.gl.deleteBuffer(b.buf);
+    this.gl.deleteVertexArray(b.vao);
+  }
+
+  private upload(s: LineSeries): Uploaded {
     let u = this.uploaded.get(s.key);
     if (u && u.data === s.points) return u;
-    if (!u) {
-      const vao = gl.createVertexArray()!;
-      const buf = gl.createBuffer()!;
-      gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.enableVertexAttribArray(this.loc.a);
-      gl.vertexAttribPointer(this.loc.a, 2, gl.FLOAT, false, 8, 0);
-      gl.vertexAttribDivisor(this.loc.a, 1);
-      gl.enableVertexAttribArray(this.loc.b);
-      gl.vertexAttribPointer(this.loc.b, 2, gl.FLOAT, false, 8, 8);
-      gl.vertexAttribDivisor(this.loc.b, 1);
-      gl.bindVertexArray(null);
-      u = { vao, buf, n: 0, data: s.points };
-      this.uploaded.set(s.key, u);
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, u.buf);
-    gl.bufferData(gl.ARRAY_BUFFER, s.points, gl.DYNAMIC_DRAW);
-    u.n = s.points.length / 2;
+    if (!u) this.uploaded.set(s.key, (u = { ...this.buffer(), data: s.points, sorted: true, levels: new Map() }));
+    for (const l of u.levels.values()) this.free(l);
+    u.levels.clear();
+    this.fill(u, s.points);
     u.data = s.points;
+    u.sorted = true;
+    for (let i = 3; i < s.points.length && u.sorted; i += 2) u.sorted = s.points[i] >= s.points[i - 2];
     return u;
   }
 
@@ -126,27 +174,44 @@ export class LineRenderer {
       live.add(s.key);
       const u = this.upload(s);
       if (u.n < 2) continue;
+      // Only the visible samples, and no more of them than the screen can show.
+      let part: Buf = u, from = 0, to = u.n;
+      if (u.sorted) {
+        from = Math.max(0, firstAt(u.data, view.ytop) - 1);
+        to = Math.min(u.n, firstAt(u.data, view.ybottom) + 2);
+        const step = 2 ** Math.floor(Math.log2(Math.max(1, (to - from) / (2 * c.height))));
+        if (step >= 4) {
+          let l = u.levels.get(step);
+          if (!l) {
+            this.fill((l = this.buffer()), thin(u.data, step));
+            u.levels.set(step, l);
+          }
+          part = l;
+          from = 2 * Math.floor(from / step);
+          to = Math.min(l.n, 2 * Math.ceil(to / step));
+        }
+      }
+      if (to - from < 2) continue;
       gl.uniform1f(this.loc.width, s.width * dpr);
       gl.uniform4f(this.loc.color, ...s.color);
-      gl.bindVertexArray(u.vao);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, u.n - 1);
+      gl.bindVertexArray(part.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, part.buf);
+      gl.vertexAttribPointer(this.loc.a, 2, gl.FLOAT, false, 8, 8 * from);
+      gl.vertexAttribPointer(this.loc.b, 2, gl.FLOAT, false, 8, 8 * from + 8);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, to - from - 1);
     }
     gl.bindVertexArray(null);
     // Free buffers for series that disappeared.
     for (const [k, u] of this.uploaded) {
       if (!live.has(k)) {
-        gl.deleteBuffer(u.buf);
-        gl.deleteVertexArray(u.vao);
+        for (const b of [u, ...u.levels.values()]) this.free(b);
         this.uploaded.delete(k);
       }
     }
   }
 
   dispose() {
-    for (const u of this.uploaded.values()) {
-      this.gl.deleteBuffer(u.buf);
-      this.gl.deleteVertexArray(u.vao);
-    }
+    for (const u of this.uploaded.values()) for (const b of [u, ...u.levels.values()]) this.free(b);
     this.uploaded.clear();
   }
 }

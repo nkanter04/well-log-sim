@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { exampleData, freshWell, useStore, type State, type WellData } from "../../model/store";
+import { exampleData, freshWell, useStore, useWork, type State, type WellData } from "../../model/store";
 import { applyInterp, payTable, tvdOf } from "../../model/interp";
 import { EXAMPLE_FIELD } from "../../model/example";
 import { download, f, Grid, Hint, PickField, Section, Tabs, toCsv, Check } from "../kit";
@@ -14,7 +14,7 @@ const loaded = (s: State) => s.allWells().filter((w) => w.data.field);
 const names = (w: Array<{ data: WellData }>) => [...new Set(w.flatMap((x) => x.data.field!.curves.map((c) => c.mnemonic)))].sort();
 
 export function WellsPanel() {
-  const s = useStore();
+  const s = useWork();
   const q = useWells();
   const w = loaded(s);
   const all = names(w);
@@ -74,7 +74,7 @@ export function WellsView() {
   return mode === "map" ? <MapView off={off} /> : mode === "3d" ? <View3D off={off} /> : <Correlation />;
 }
 function Correlation() {
-  const s = useStore();
+  const s = useWork();
   const q = useWells();
   const box = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });

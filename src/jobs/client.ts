@@ -62,7 +62,7 @@ export async function tryJob<K extends JobName>(title: string, job: K, args: Par
     s.setStatus(`${title} finished in ${((performance.now() - t) / 1000).toFixed(1)} s`);
     return v;
   } catch (e) {
-    useStore.getState().setStatus(`${title}: ${e instanceof Error ? e.message : e}`);
+    useStore.getState().setStatus(`${title}: ${e instanceof Error ? e.message : e}`, e instanceof Error && e.message === "Stopped" ? undefined : "problem");
     return null;
   }
 }
