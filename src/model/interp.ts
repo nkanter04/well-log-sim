@@ -101,6 +101,7 @@ export function applyInterp(): boolean {
     c("SWT", "V/V", "Total water saturation", o.swt, null, "#7c93c4", 1, 0),
     c("PERM", "MD", "Permeability estimate", o.perm, "perm", "#b45309", 0.01, 10000, true),
     c("RWA", "OHMM", "Apparent water resistivity", o.rwa, null, "#78716c", 0.01, 10, true),
+    c("SW_LIMIT", "", "1 where shale alone conducts more than the log reads, so the laminated model has no answer", o.swLimit, null, "#b91c1c", 0, 1),
     c("HPV", "V/V", "Hydrocarbon pore volume", o.hpv, null, "#15803d", 0, 0.4),
   ]);
   return true;

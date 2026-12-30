@@ -127,10 +127,33 @@ export function solveSw(model: SwModel, r: RockState, rt: number, p: SwParams): 
   return 0.5 * (lo + hi);
 }
 
-/** Sandstone resistivity and laminated shale content from Rh and Rv (isotropic shale). */
-export function laminatedFromRhRv(rh: number, rv: number, rsh: number): { rss: number; csh: number } {
-  if (rh === rsh) return { rss: NaN, csh: NaN };
-  const rss = (rh * (rv - rsh)) / (rh - rsh);
-  const csh = (rv - rss) / (rsh - rss);
-  return { rss, csh };
+/**
+ * Sandstone resistivity and laminated shale content from Rh and Rv:
+ *   1/Rh = C/Rsh + (1-C)/Rss    Rv = C·Rshv + (1-C)·Rss
+ * Shale is itself anisotropic, so it has its own vertical resistivity. Removing C
+ * leaves a quadratic in Rss that can have two valid answers. The one closest to
+ * `hint` (another shale estimate) is used, or the one with less shale without it.
+ * Readings no mixture can make keep Rh exact and match Rv as closely as possible.
+ */
+export function laminatedFromRhRv(rh: number, rv: number, rsh: number, rshv = rsh, hint = NaN): { rss: number; csh: number } {
+  if (!(rh > 0) || !(rv > 0)) return { rss: NaN, csh: NaN };
+  const ok: Array<{ rss: number; csh: number }> = [];
+  const a = 1 / rsh - 1 / rh, b = rshv / rh - rv / rsh, c = rv - rshv;
+  const roots = Math.abs(a) < 1e-12 ? [-c / b] : [-1, 1].map((k) => (-b + k * Math.sqrt(b * b - 4 * a * c)) / (2 * a));
+  for (const rss of roots) {
+    // With isotropic shale one root is the shale itself and says nothing about C.
+    if (!(rss > 0) || Math.abs(rss - rshv) < 1e-9 * rshv) continue;
+    const csh = (rv - rss) / (rshv - rss);
+    if (csh >= -1e-9 && csh <= 1 + 1e-9) ok.push({ rss, csh: Math.min(1, Math.max(0, csh)) });
+  }
+  if (ok.length) return ok.reduce((p, q) => ((Number.isFinite(hint) ? Math.abs(q.csh - hint) < Math.abs(p.csh - hint) : q.csh < p.csh) ? q : p));
+  let best = { rss: NaN, csh: NaN }, miss = Infinity;
+  for (let k = 0; k <= 200; k++) {
+    const csh = k / 200, g = 1 / rh - csh / rsh;
+    if (csh < 1 && !(g > 0)) break;
+    const rss = csh < 1 ? (1 - csh) / g : NaN;
+    const e = Math.abs(Math.log((csh < 1 ? csh * rshv + (1 - csh) * rss : rshv) / rv));
+    if (e < miss) { miss = e; best = { rss, csh }; }
+  }
+  return best;
 }

@@ -160,4 +160,14 @@ export function phiFromNeutron(nls: number, m: Matrix): number {
   return interp(nls, ys, EQ_PHI);
 }
 
+/**
+ * Excavation effect (v/v to add back): replacing water by hydrocarbon also removes
+ * the grains a water-filled rock of equal hydrogen content would have. swh is the
+ * hydrogen content of the pores relative to water.
+ */
+export function neutronExcavation(phit: number, swh: number, rhoma: number): number {
+  const s = Math.min(1, swh);
+  return (rhoma / 2.65) ** 2 * (2 * phit * phit * s + 0.04 * phit) * (1 - s);
+}
+
 export const convertNeutron = (v: number, from: Matrix, to: Matrix) => phiFromNeutron(neutronFromPhi(v, from), to);
