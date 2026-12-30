@@ -15,7 +15,7 @@ interface MS {
   plot: XPlot; done: { well: string; text: string; bad: boolean } | null;
   withLog: OrganicWith; rBase: number; xBase: Record<OrganicWith, number>; lom: number; back: number; set: (p: Partial<MS>) => void;
 }
-const useMin = create<MS>((set) => ({
+export const useMin = create<MS>((set) => ({
   tab: "vol", minerals: ["quartz", "calcite"], shale: true, logs: ["rhob", "nphi", "u", "gr"], ends: {}, sigma: {}, zone: "", skipBad: true, plot: "ru", done: null,
   withLog: "dt", rBase: 2, xBase: { dt: 95, rhob: 2.5, nphi: 0.3 }, lom: 10, back: 0.8, set: (p) => set(p),
 }));
@@ -85,7 +85,7 @@ function Volumes() {
           <tr><td>Noise</td>{logs.map((l) => <td key={l}><Num label={`Noise ${l}`} value={q.sigma[l] ?? VOL_LOGS.find((v) => v.id === l)!.sigma} min={1e-4} onChange={(v) => q.set({ sigma: { ...q.sigma, [l]: v } })} /></td>)}{err.length > 0 && <td />}</tr>
         </tbody></table></div>
         <button className="link" onClick={() => q.set({ ends: {}, sigma: {} })}>Back to standard values</button>
-        <Hint>Shale values come from Interpret. Light hydrocarbon near the well lowers the density and neutron of the pores: change the pore values there, or gas will show up as wrong minerals. Barite mud spoils the photoelectric log.</Hint>
+        <Hint>Shale values come from the Petrophysical calculator. Light hydrocarbon near the well lowers the density and neutron of the pores: change the pore values there, or gas will show up as wrong minerals. Barite mud spoils the photoelectric log.</Hint>
       </Section>
     </>
   );
@@ -95,7 +95,7 @@ function Clay() {
   const s = useWork();
   const w = workspace(s)!;
   const { th, u, k, gr } = w.inp;
-  if (!th || !k) return <Section title="Spectral gamma ray"><Hint>Needs thorium and potassium curves, and uranium for the uranium-free gamma ray. If the well has them under other names, choose them under Data, Curves used.</Hint></Section>;
+  if (!th || !k) return <Section title="Spectral gamma ray"><Hint>Needs thorium and potassium curves, and uranium for the uranium-free gamma ray. If the well has them under other names, choose them under Logs, Curves used.</Hint></Section>;
   const cls = Array.from(th, (t, i) => thKClass(t, k[i]));
   const n = cls.filter((c) => c >= 0).length;
   const sum = u && th.map((t, i) => grFromSpectral(t, u[i], k[i]));
@@ -121,7 +121,7 @@ function Clay() {
           if (!r) return;
           assignRole("gr", "GR_KT");
           useStore.getState().setParams(null, { grClean: Math.round(r[0]), grShale: Math.round(r[1]) });
-          s.setStatus(`Shale volume now uses GR_KT, from ${Math.round(r[0])} to ${Math.round(r[1])} API. Check both values under Interpret`);
+          s.setStatus(`Shale volume now uses GR_KT, from ${Math.round(r[0])} to ${Math.round(r[1])} API. Check both values in the Petrophysical calculator`);
         }}>Use it for shale volume</button>
         <Hint>Uranium follows organic matter and moving water rather than clay. Taking it out helps in source rock and in fractured or altered zones. Zones with their own parameters keep their gamma-ray limits.</Hint>
       </Section>

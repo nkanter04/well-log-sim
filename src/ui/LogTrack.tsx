@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LineRenderer, type LineSeries } from "../render/lineRenderer";
 import { useHover, useStore, type Fill, type View } from "../model/store";
+import { depthUnit, useUi } from "./ui";
 
 export interface TrackCurve {
   key: string;
@@ -24,6 +25,10 @@ interface Props {
   view: View;
   boundaries: number[];
   showBoundaries: boolean;
+  /** Interval of operation, marked with dashed lines. */
+  ioo?: [number, number] | null;
+  /** Write the readings beside the curves at the cursor. */
+  values?: boolean;
   highlight?: [number, number] | null;
   headerRows: number;
   onPointerDown?: (e: React.PointerEvent<HTMLCanvasElement>, depthAt: (y: number) => number) => void;
@@ -40,8 +45,9 @@ interface Props {
   onHead?: () => void;
 }
 
-export const HEADER_ROW_PX = 17;
-export const HEADER_BASE_PX = 26;
+const ROW_PX = 25, TITLE_PX = 23, MAX_ROWS = 6;
+/** One height for every header, so the tracks share a depth axis. Long headers scroll. */
+export const headHeight = (rows: number) => TITLE_PX + Math.min(rows, MAX_ROWS) * ROW_PX + 2;
 
 function useSize(ref: React.RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -80,6 +86,7 @@ export function LogTrack(p: Props) {
   const size = useSize(box);
   const [glError, setGlError] = useState<string | null>(null);
   const gridCurve = p.curves[0];
+  const metric = useUi((u) => u.metric);
 
   useEffect(() => {
     if (!gl.current) return;
@@ -162,22 +169,21 @@ export function LogTrack(p: Props) {
       for (let k = 0; k <= 10; k++) vline((k / 10) * w, k % 5 === 0);
     }
 
-    const span = p.view.bottom - p.view.top;
-    const major = niceStep(span / 8);
-    const minor = major / 5;
-    for (let d = Math.ceil(p.view.top / minor) * minor; d <= p.view.bottom; d += minor) {
-      const y = Math.round(yOf(d)) + 0.5;
-      const isMajor = Math.abs(d / major - Math.round(d / major)) < 1e-6;
-      g.strokeStyle = isMajor ? gridStrong : grid;
-      g.beginPath();
-      g.moveTo(0, y);
-      g.lineTo(w, y);
-      g.stroke();
+    if (!p.paint) {
+      for (const { d, major } of depthTicks(p.view, metric)) {
+        const y = Math.round(yOf(d)) + 0.5;
+        g.strokeStyle = gridStrong;
+        g.setLineDash(major ? [] : [1, 3]);
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(w, y);
+        g.stroke();
+      }
+      g.setLineDash([]);
     }
 
     if (p.showBoundaries) {
       g.strokeStyle = cssVar("--boundary");
-      g.setLineDash([4, 3]);
       // Skip drawing boundaries closer than 2 px together (dense models zoomed out).
       let lastY = -10;
       for (const b of p.boundaries) {
@@ -189,7 +195,21 @@ export function LogTrack(p: Props) {
         g.lineTo(w, y);
         g.stroke();
       }
+    }
+    if (p.ioo) {
+      g.strokeStyle = cssVar("--ioo");
+      g.lineWidth = 2;
+      g.setLineDash([8, 5]);
+      for (const d of p.ioo) {
+        const y = Math.round(yOf(d));
+        if (y < 0 || y > h) continue;
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(w, y);
+        g.stroke();
+      }
       g.setLineDash([]);
+      g.lineWidth = 1;
     }
 
     for (const c of p.curves) {
@@ -227,27 +247,26 @@ export function LogTrack(p: Props) {
         g.stroke();
       }
     }
-  }, [p.view, p.curves, p.paint, p.fills, p.brush, p.zones, gridCurve?.log, gridCurve?.min, gridCurve?.max, p.boundaries, p.showBoundaries, p.highlight, size]);
+  }, [p.view, p.curves, p.paint, p.fills, p.brush, p.zones, gridCurve?.log, gridCurve?.min, gridCurve?.max, p.boundaries, p.showBoundaries, p.highlight, p.ioo, metric, size]);
 
   const depthAt = (y: number) => p.view.top + (y / size.h) * (p.view.bottom - p.view.top);
 
   return (
-    <div className="track" style={{ flexGrow: p.width ?? 1, minWidth: Math.round(94 * (p.width ?? 1)) }}>
-      <div className="track-head" style={{ height: HEADER_BASE_PX + p.headerRows * HEADER_ROW_PX }}>
-        <button className="track-title" onClick={p.onHead} title="Track settings">{p.title}</button>
+    <div className="track" style={{ flexGrow: p.width ?? 1, minWidth: Math.round(104 * (p.width ?? 1)) }}>
+      <div className="track-head" style={{ height: headHeight(p.headerRows) }}>
+        <button className="track-title" onClick={p.onHead} title={`${p.title.replace(/^\d+ +/, "")}: track settings`}>{p.title}</button>
+        <div className="track-rows">
         {p.head}
         {p.curves.map((c) => (
-          <div className="curve-head" key={c.key} title={`${c.label} (${c.unit})`}>
+          <button className="curve-head" key={c.key} title={`${c.label} (${c.unit}): click for color and scale`} onClick={p.onHead} style={{ color: c.color, borderBottomColor: c.color }}>
             <span>{fmtScale(c.min)}</span>
-            <span className="curve-name" style={{ borderColor: c.color }}>
-              <i style={{ background: c.color }} />
-              {c.label}
-              {c.unit && <em>{c.unit}</em>}
-            </span>
+            <span className="curve-name">{c.label}{c.unit && <em> ({c.unit.toLowerCase()})</em>}</span>
             <span>{fmtScale(c.max)}</span>
-          </div>
+          </button>
         ))}
+        {p.showBoundaries && !p.head && <div className="curve-head bounds"><span /><span className="curve-name">Boundaries, all</span><span /></div>}
         {p.curves.length === 0 && !p.head && <div className="curve-head empty">no curves</div>}
+        </div>
       </div>
       <div className="track-body" ref={box}>
         <canvas ref={ov} className="layer" />
@@ -277,6 +296,7 @@ export function LogTrack(p: Props) {
           }}
         />
         <Crosshair view={p.view} />
+        {p.values && !p.paint && <CursorValues curves={p.curves} view={p.view} w={size.w} h={size.h} />}
         {glError && <div className="gl-error">{glError}</div>}
       </div>
     </div>
@@ -289,6 +309,36 @@ export function Crosshair({ view }: { view: View }) {
   if (depth == null || depth < view.top || depth > view.bottom) return null;
   const pct = ((depth - view.top) / (view.bottom - view.top)) * 100;
   return <div className="crosshair" style={{ top: `${pct}%` }} />;
+}
+
+/** Readings at the cursor, written beside each curve. */
+function CursorValues({ curves, view, w, h }: { curves: TrackCurve[]; view: View; w: number; h: number }) {
+  const z = useHover((s) => s.depth);
+  if (z == null || z < view.top || z > view.bottom) return null;
+  const y = ((z - view.top) / (view.bottom - view.top)) * h;
+  // Curves that cross at the cursor get their numbers on separate lines.
+  const rows = curves.filter((c) => !c.dots).map((c) => ({ c, x: xAt(c.series.points, z) })).filter((r) => Number.isFinite(r.x)).sort((a, b) => a.x - b.x);
+  const taken: Array<[number, number]> = [];
+  return (
+    <>
+      {rows.map(({ c, x }) => {
+        const v = c.log ? c.min * (c.max / c.min) ** x : c.min + (c.max - c.min) * x;
+        const text = Math.abs(v) >= 1000 ? v.toFixed(0) : String(+v.toPrecision(4)), wide = text.length * 6.5 + 4;
+        const left = Math.min(w - wide, Math.max(0, x * w + 5));
+        let row = 0;
+        while (taken.some(([r, end]) => r === row && left < end)) row++;
+        taken.push([row, left + wide]);
+        return <span key={c.key} className="cv" style={{ left, top: y + 13 + row * 13 > h ? y - 14 - row * 13 : y + 1 + row * 13, color: c.color }}>{text}</span>;
+      })}
+    </>
+  );
+}
+
+/** Depth lines in feet, at round numbers of the unit in use. */
+export function depthTicks(view: View, metric: boolean): Array<{ d: number; major: boolean }> {
+  const { k } = depthUnit(metric), step = niceStep(((view.bottom - view.top) * k) / 8), minor = step / 5, out = [];
+  for (let i = Math.ceil((view.top * k) / minor); i * minor <= view.bottom * k; i++) out.push({ d: (i * minor) / k, major: i % 5 === 0 });
+  return out;
 }
 
 export function niceStep(raw: number): number {

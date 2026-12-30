@@ -7,7 +7,8 @@ import { Overview } from "./Overview";
 import { tvdAt } from "../petro/curveops";
 import { bedSpan } from "../model/types";
 import { hexToRgba, toNormPoints } from "../render/lineRenderer";
-import { Crosshair, HEADER_BASE_PX, HEADER_ROW_PX, LogTrack, niceStep, type TrackCurve } from "./LogTrack";
+import { Crosshair, headHeight, LogTrack, depthTicks, type TrackCurve } from "./LogTrack";
+import { depthUnit, useUi } from "./ui";
 
 const GRAB_PX = 6;
 
@@ -59,9 +60,12 @@ export function Tracks() {
   const classNames = useStore((s) => s.classNames);
   const pick = useStore((s) => s.pick);
   const seen = useStore((s) => viewNow(s));
-  const [menu, setMenu] = useState<string | null>(null);
+  const { tool, track: menu, bounds, values, numbers } = useUi();
+  const setMenu = (id: string | null) => useUi.getState().set({ track: id });
+  const ioo = useStore((s) => s.ioo);
+  const [range, setRange] = useState<[number, number] | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ kind: "boundary"; index: number } | { kind: "pan"; y0: number; top: number; bottom: number; h: number } | null>(null);
+  const drag = useRef<{ kind: "boundary"; index: number } | { kind: "range"; from: number } | { kind: "pan"; y0: number; top: number; bottom: number; h: number } | null>(null);
   const [cursor, setCursor] = useState<string>("default");
 
   // Wheel: scroll; Ctrl/⌘ + wheel: zoom about the cursor.
@@ -208,7 +212,8 @@ export function Tracks() {
     lastWell.current = well;
   }, [tracks.length, well]);
   useEffect(() => { wrap.current?.scrollTo({ left: 0 }); }, [seen]);
-  const headerRows = Math.max(2, ...shown.map((t) => byTrack.get(t.id)?.length ?? 0));
+  const lined = (t: { id: string; kind?: string }) => t.id === "model" || t.kind === "comp" || bounds;
+  const headerRows = Math.max(2, ...shown.map((t) => (byTrack.get(t.id)?.length ?? 0) + (lined(t) && t.kind !== "comp" ? 1 : 0)));
 
   const highlight = useMemo<[number, number] | null>(
     () => (selected != null && selected < model.beds.length ? bedSpan(model, selected) : null),
@@ -236,6 +241,26 @@ export function Tracks() {
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { kind: "pan", y0: e.clientY, top: v.top, bottom: v.bottom, h: r.height };
   };
+  const bedAt = (d: number) => { const b = useStore.getState().model.boundaries; let i = 0; while (i < b.length && b[i] < d) i++; return i; };
+  /** What a press on a track does with the chosen tool. */
+  const down = (e: React.PointerEvent<HTMLCanvasElement>, depthAt: (y: number) => number, isModel: boolean) => {
+    const r = e.currentTarget.getBoundingClientRect(), y = e.clientY - r.top, st = useStore.getState();
+    if (tool === "pan") return isModel ? modelDown(e, depthAt) : startPan(e);
+    if (tool === "select") return st.selectBed(bedAt(depthAt(y)));
+    if (tool === "add") return st.splitBed(depthAt(y));
+    if (tool === "zoom" || tool === "ioo") {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { kind: "range", from: depthAt(y) };
+      return;
+    }
+    const i = nearestBoundary(y, r.height);
+    if (i < 0) return st.setStatus("Press closer to a layer boundary");
+    // Layer i + 1 starts at boundary i, so taking it out joins it to the layer above.
+    if (tool === "remove") return st.removeBed(i + 1);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    st.checkpoint();
+    drag.current = { kind: "boundary", index: i };
+  };
   const modelDown = (e: React.PointerEvent<HTMLCanvasElement>, depthAt: (y: number) => number) => {
     const r = e.currentTarget.getBoundingClientRect();
     const y = e.clientY - r.top;
@@ -262,31 +287,47 @@ export function Tracks() {
     } else if (dr?.kind === "pan") {
       const dd = ((e.clientY - dr.y0) / dr.h) * (dr.bottom - dr.top);
       useStore.getState().setView({ top: dr.top - dd, bottom: dr.bottom - dd });
+    } else if (dr?.kind === "range") {
+      const d = depthAt(Math.min(r.height, Math.max(0, y)));
+      setRange([Math.min(dr.from, d), Math.max(dr.from, d)]);
+    } else if (tool === "move" || tool === "remove") {
+      setCursor(nearestBoundary(y, r.height) < 0 ? "default" : tool === "move" ? "ns-resize" : "pointer");
     } else if (isModel) {
       setCursor(nearestBoundary(y, r.height) >= 0 ? "ns-resize" : "grab");
     }
   };
   const up = () => {
+    if (drag.current?.kind === "range" && range) {
+      const st = useStore.getState();
+      if (range[1] - range[0] < 0.5) st.setStatus("Drag over at least half a foot");
+      else if (tool === "zoom") st.setView({ top: range[0], bottom: range[1] });
+      else { st.patch({ ioo: [+range[0].toFixed(2), +range[1].toFixed(2)] }); st.setStatus(`Interval of operation: ${range[0].toFixed(2)} to ${range[1].toFixed(2)} ft`); }
+      useUi.getState().set({ tool: "pan" });
+    }
+    setRange(null);
     drag.current = null;
   };
 
   return (
-    <div className={`tracks ${pick ? "picking" : ""}`} ref={wrap}>
+    <div className="trackbox">
       {pick && <div className="pick-bar">{pick.label} <button className="link" onClick={() => useStore.getState().patch({ pick: null })}>Cancel</button></div>}
       {menu && <TrackMenu id={menu} onClose={() => setMenu(null)} />}
-      <Overview />
+      <div className={`tracks ${pick ? "picking" : ""}`} ref={wrap}>
+      <ZoneTrack headerRows={headerRows} />
       <DepthTrack headerRows={headerRows} />
-      {shown.map((t) => {
+      {shown.map((t, n) => {
         const isModel = t.id === "model";
         return (
           <LogTrack
             key={t.id}
-            title={t.title}
+            title={numbers ? `${n + 3}  ${t.title}` : t.title}
             curves={byTrack.get(t.id) ?? []}
             view={view}
             boundaries={model.boundaries}
-            showBoundaries={isModel || t.kind === "comp"}
-            brush={brush}
+            showBoundaries={lined(t)}
+            ioo={ioo}
+            values={values}
+            brush={range ? [...brush, range] : brush}
             zones={zones}
             fills={t.fills}
             width={t.width}
@@ -295,14 +336,42 @@ export function Tracks() {
             onHead={() => setMenu(menu === t.id ? null : t.id)}
             highlight={highlight}
             headerRows={headerRows}
-            cursor={isModel ? cursor : "grab"}
-            onPointerDown={isModel ? modelDown : (e) => startPan(e)}
+            cursor={tool === "pan" ? (isModel ? cursor : "grab") : tool === "move" || tool === "remove" ? cursor : tool === "select" ? "pointer" : "crosshair"}
+            onPointerDown={(e, d) => down(e, d, isModel)}
             onPointerMove={(e, d) => move(e, d, isModel)}
             onPointerUp={up}
-            onDoubleClick={isModel ? (d) => useStore.getState().splitBed(d) : undefined}
+            onDoubleClick={isModel && tool === "pan" ? (d) => useStore.getState().splitBed(d) : undefined}
           />
         );
       })}
+      </div>
+      <Overview head={headHeight(headerRows)} />
+    </div>
+  );
+}
+
+const ZONE_FILL = ["#f5f5b0", "#b2f0b2", "#fbe3b4", "#c9def7", "#f3c9d6", "#d9ccf2"];
+/** Formation zones as named blocks beside the depths. */
+function ZoneTrack({ headerRows }: { headerRows: number }) {
+  const view = useStore((s) => s.view);
+  const zones = useStore((s) => s.zones);
+  const box = useRef<HTMLDivElement>(null);
+  const [h, setH] = useState(0);
+  useLayoutEffect(() => {
+    const ro = new ResizeObserver(([e]) => setH(Math.floor(e.contentRect.height)));
+    ro.observe(box.current!);
+    return () => ro.disconnect();
+  }, []);
+  const y = (d: number) => Math.min(h, Math.max(0, ((d - view.top) / (view.bottom - view.top)) * h));
+  return (
+    <div className="track fz">
+      <div className="track-head" style={{ height: headHeight(headerRows) }}><div className="track-title">FZ</div><b>Form<br />Zones</b></div>
+      <div className="track-body" ref={box}>
+        {zones.map((z, i) => {
+          const a = y(z.top), b = y(z.base);
+          return b - a < 1 ? null : <div key={z.id} className="zone-block" title={`${z.name}: ${z.top} to ${z.base} ft`} style={{ top: a, height: b - a, background: ZONE_FILL[i % ZONE_FILL.length] }}>{b - a > 14 && <span className={b - a > z.name.length * 7 + 6 ? "turn" : z.name.length > 7 ? "small" : ""}>{z.name}</span>}</div>;
+        })}
+      </div>
     </div>
   );
 }
@@ -310,63 +379,41 @@ export function Tracks() {
 function DepthTrack({ headerRows }: { headerRows: number }) {
   const view = useStore((s) => s.view);
   const survey = useStore((s) => s.survey);
-  const zones = useStore((s) => s.zones);
+  const metric = useUi((u) => u.metric);
   const box = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   const [h, setH] = useState(0);
   useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
     const ro = new ResizeObserver(([e]) => setH(Math.floor(e.contentRect.height)));
-    ro.observe(el);
+    ro.observe(box.current!);
     return () => ro.disconnect();
   }, []);
-  const W = survey ? 112 : 64;
-  const hasLog = useStore((s) => !!s.field);
+  const W = survey ? 124 : 66;
+  const u = depthUnit(metric);
   useEffect(() => {
     const c = cv.current;
     if (!c || !h) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = W;
-    c.width = w * dpr;
+    c.width = W * dpr;
     c.height = h * dpr;
     const g = c.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
-    const span = view.bottom - view.top;
-    const step = niceStep(span / 8);
-    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--text-dim").trim();
-    g.font = "11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-    g.textAlign = "right";
+    g.fillStyle = "#111";
+    g.font = "12px Arial, Helvetica, sans-serif";
+    g.textAlign = "center";
     g.textBaseline = "middle";
-    const digits = step < 1 ? 1 : 0;
-    for (let d = Math.ceil(view.top / step) * step; d <= view.bottom; d += step) {
-      const y = ((d - view.top) / span) * h;
-      if (y < 6 || y > h - 6) continue;
-      g.fillText(d.toFixed(digits), survey ? 58 : w - 8, y);
-      if (survey) g.fillText(tvdAt(survey.path, d).toFixed(1), w - 6, y);
+    for (const { d, major } of depthTicks(view, metric)) {
+      const y = ((d - view.top) / (view.bottom - view.top)) * h;
+      if (!major || y < 7 || y > h - 7) continue;
+      g.fillText((d * u.k).toFixed(2), survey ? 32 : W / 2, y);
+      if (survey) g.fillText((tvdAt(survey.path, d) * u.k).toFixed(1), 94, y);
     }
-    const col = getComputedStyle(document.documentElement).getPropertyValue("--zone").trim();
-    for (const z of zones) {
-      const y0 = Math.max(0, ((z.top - view.top) / span) * h), y1 = Math.min(h, ((z.base - view.top) / span) * h);
-      if (y1 <= y0) continue;
-      g.fillStyle = col;
-      g.fillRect(0, y0, 3, y1 - y0);
-      if (y1 - y0 > 40) {
-        g.save();
-        g.translate(10, (y0 + y1) / 2);
-        g.rotate(-Math.PI / 2);
-        g.textAlign = "center";
-        g.fillText(z.name, 0, 0);
-        g.restore();
-      }
-    }
-  }, [view, h, survey, zones, W]);
+  }, [view, h, survey, W, metric]);
   return (
-    <div className="track depth" style={{ flex: `0 0 ${W + 2}px`, minWidth: W + 2, left: hasLog ? 46 : 0 }}>
-      <div className="track-head" style={{ height: HEADER_BASE_PX + headerRows * HEADER_ROW_PX }}>
+    <div className="track depth" style={{ flex: `0 0 ${W}px`, minWidth: W }}>
+      <div className="track-head" style={{ height: headHeight(headerRows) }}>
         <div className="track-title">Depth</div>
-        <div className="curve-head empty">{survey ? "ft MD · TVD" : "ft MD"}</div>
+        <b className="depth-names"><span>MD ({u.name})</span>{survey && <span>TVD ({u.name})</span>}</b>
       </div>
       <div className="track-body" ref={box}>
         <canvas ref={cv} className="layer" style={{ width: W }} />

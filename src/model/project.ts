@@ -195,12 +195,12 @@ export async function startAutosave(): Promise<void> {
 export async function newProject() {
   await flush();
   blank();
-  useStore.getState().setStatus(useSaved.getState().list.length ? "Started a new project. The last one is under Data, Recent work." : "Started a new project");
+  useStore.getState().setStatus(useSaved.getState().list.length ? "Started a new project. The last one is on the start page." : "Started a new project");
 }
 function blank() {
   handle = null;
   useSaved.setState({ id: uid("p"), at: null, file: null });
-  useStore.setState({ wells: [], activeWell: "w0", ...freshWell(), scripts: [], past: [], future: [], selectedBed: null, brush: [], module: "data" });
+  useStore.setState({ wells: [], activeWell: "w0", ...freshWell(), scripts: [], past: [], future: [], selectedBed: null, brush: [], module: "data", windows: [] });
   dirty = false;
 }
 /** Opens a project file as a project of its own. */

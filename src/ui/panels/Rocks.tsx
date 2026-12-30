@@ -11,7 +11,7 @@ interface RS {
   view: "kphi" | "height" | "lorenz"; index: RockIndex; n: number; feats: InputRole[]; train: { acc: number; conf: number[][]; imp: Array<[string, number]>; well: string } | null;
   fwl: number; sigma: number; cos: number; rhow: number; rhoh: number; fits: Record<number, JFit>; from: "log" | "core"; set: (p: Partial<RS>) => void;
 }
-const useRocks = create<RS>((set) => ({ view: "kphi", index: "winland", n: 3, feats: ["gr", "rhob", "nphi", "rt"], train: null, fwl: 0, sigma: 26, cos: 1, rhow: 1.03, rhoh: 0.72, fits: {}, from: "log", set: (p) => set(p) }));
+export const useRocks = create<RS>((set) => ({ view: "kphi", index: "winland", n: 3, feats: ["gr", "rhob", "nphi", "rt"], train: null, fwl: 0, sigma: 26, cos: 1, rhow: 1.03, rhoh: 0.72, fits: {}, from: "log", set: (p) => set(p) }));
 /** First three slots of the validated plot palette, then distinct extras that are always labelled. */
 const CLASS_COLORS = ["#257de0", "#f47230", "#00b894", "#6a4ce2", "#ec4647", "#f2a600"];
 const IDX: Array<{ id: RockIndex; name: string }> = [{ id: "winland", name: "Winland pore-throat radius" }, { id: "fzi", name: "Flow zone indicator" }, { id: "rqi", name: "Reservoir quality index" }];
@@ -20,7 +20,7 @@ export function RocksPanel() {
   const s = useWork();
   const q = useRocks();
   const good = s.core.filter((c) => c.k > 0 && c.phi > 0);
-  if (!good.length) return <Section title="Core needed"><Hint>Rock classes start from core porosity and permeability. Load a core table under Data, or open the synthetic example.</Hint></Section>;
+  if (!good.length) return <Section title="Core needed"><Hint>Rock classes start from core porosity and permeability. Load a core table from the File menu, or open the synthetic example.</Hint></Section>;
   const classed = s.core.some((c) => c.cls !== undefined);
   const inp = inputs(s);
   const classify = () => {

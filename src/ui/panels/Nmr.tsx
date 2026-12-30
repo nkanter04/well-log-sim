@@ -73,7 +73,7 @@ export function NmrPanel() {
     <>
       <Section title="NMR simulation">
         <PickField label="Rock from" value={q.from} options={[{ id: "logs", name: "Interpretation curves" }, { id: "beds", name: "Model beds" }]} onChange={(v) => q.set({ from: v as "logs" })} />
-        {!r && <p className="err">{q.from === "logs" ? "Run the interpretation first, or use model beds." : "Give beds a rock makeup in Model first."}</p>}
+        {!r && <p className="err">{q.from === "logs" ? "Run the interpretation first, or use model beds." : "Give beds a rock makeup in the Earth model first."}</p>}
         <Grid>
           <NumField label="Irreducible Sw" value={q.swir} min={0.01} max={0.9} onChange={(v) => q.set({ swir: v })} />
           <NumField label="Large-pore T2" unit="ms" title="For water in rock of 25 % porosity; scaled with porosity" value={q.t2} min={35} max={2500} onChange={(v) => q.set({ t2: v })} />

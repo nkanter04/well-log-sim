@@ -8,14 +8,24 @@ export function HelpPanel() {
     <div className="prose">
       <Section title="A first interpretation">
         <ol>
-          <li>Open a log file. Curves are matched to gamma ray, density, neutron, resistivity and so on. Check the table under Data, Curves used, and choose any that were not found.</li>
-          <li>In Log quality, flag bad hole and repair or leave out what it spoiled before anything else.</li>
-          <li>In Interpret, read shale values from a thick shale, then find Rw in a clean water zone.</li>
-          <li>Press Interpret. Results update as you change a value, and every change can be undone.</li>
+          <li>Open a log file from the File menu. Curves are matched to gamma ray, density, neutron, resistivity and so on. Check the table under Logs, Curves used, and choose any that were not found.</li>
+          <li>Under Logs, Log quality and bad hole, flag bad hole and repair or leave out what it spoiled before anything else.</li>
+          <li>In the Petrophysical calculator (General menu), read shale values from a thick shale, then find Rw in a clean water zone.</li>
+          <li>Press Recalculate. Results update as you change a value, and every change can be undone.</li>
           <li>Check it: core porosity, a Pickett plot, and the shale distribution plot.</li>
-          <li>Add zones under Data and read net pay. Run Uncertainty before you quote one number.</li>
-          <li>In thin beds, build a model and invert it. Compare simulated and measured logs.</li>
+          <li>Add formation zones under Logs and read net pay. Run Uncertainty before you quote one number.</li>
+          <li>In thin beds, use Earth Model, Detect layer boundaries, then an inversion. Compare simulated and measured logs.</li>
         </ol>
+      </Section>
+      <Section title="Windows, tracks and templates" open={false}>
+        <T rows={[
+          ["Task windows", "Drag the title to move a window and the lower right corner to resize it. The buttons on the title fold it away, dock it beside the tracks, fill the work area or close it. Open windows are listed at the bottom of the screen."],
+          ["Interval of operation (IoO)", "Limits simulations, inversions, crossplots and Quick Info to part of the well. Set it from any window, or drag over the depths with the button under the tracks. Green dashed lines mark it. Interpretation and net pay still cover the whole log."],
+          ["Quick Info", "Statistics of the curve chosen in the project tree, and the zone and layer at the cursor."],
+          ["Layer buttons", "Select a layer, and add, move or remove a boundary on any track. Hold the pointer on a button to see its name."],
+          ["Track settings", "Click a track title or a curve name for its limits, colors and shading."],
+          ["Templates", "The + beside Template saves the tracks you see. A template works on other wells: curves are matched by name, then by what they are used for."],
+        ]} />
       </Section>
       <Section title="Shale, porosity and saturation" open={false}>
         <T rows={[
@@ -49,7 +59,7 @@ export function HelpPanel() {
       <Section title="Water from SP, flushed zone and totals" open={false}>
         <T rows={[
           ["Rw from SP", "Full SP deflection between shale and a clean, thick water bed, with an ion activity correction for sodium chloride water. Not valid in oil-based mud. Fresh formation water often holds calcium or bicarbonate instead, and then this correction does not fit: take Rw from a water sample or a water zone."],
-          ["Flushed-zone saturation", "The same saturation model as Interpret, with filtrate in place of formation water."],
+          ["Flushed-zone saturation", "The same saturation model as the Petrophysical calculator, with filtrate in place of formation water."],
           ["Movable hydrocarbon", "Porosity × (flushed-zone water saturation − deep water saturation). What remains is residual. This is displacement by filtrate, not a recovery factor."],
           ["Hydrocarbon density", "The value that lets density and neutron agree on one porosity, using the flushed-zone saturation. Very sensitive to small log errors, so use the middle of many samples."],
           ["Running totals", "Hydrocarbon thickness, storage and flow capacity added from the base up."],
@@ -81,7 +91,7 @@ export function HelpPanel() {
       <Section title="Inversion and uncertainty" open={false}>
         <T rows={[
           ["Depth by depth", "Damped least squares on log misfit scaled by noise. Quick, but each depth stands alone, so thin beds stay smeared."],
-          ["Known shale volume", "Holding shale volume from Interpret leaves two unknowns, so two good logs are enough. Its error is then not part of the reported uncertainty."],
+          ["Known shale volume", "Holding the shale volume already calculated leaves two unknowns, so two good logs are enough. Its error is then not part of the reported uncertainty."],
           ["Bed by bed", "The same idea through the tool simulators, which takes shoulder beds and invasion into account. Bed boundaries are fixed."],
           ["Sampling", "Markov chain Monte Carlo around the best fit. Low and High hold 80 % of the samples."],
           ["Misfit", "About 1 means the logs are matched to within their noise. Above 2, the rock description is wrong somewhere: bad hole, another mineral, wrong shale values."],
@@ -93,7 +103,7 @@ export function HelpPanel() {
           ["Classes", "Best split of log pore-throat radius, flow zone indicator or reservoir quality index."],
           ["Prediction", "Random forest from logs, tested on whole core intervals that were left out."],
           ["Saturation-height", "Leverett J with Sw = Swirr + a·J^b for each class."],
-          ["Contacts", "Straight-line fits to pressure against true vertical depth. Density is gradient ÷ 0.433. A single water depth uses the water density set under Interpret."],
+          ["Contacts", "Straight-line fits to pressure against true vertical depth. Density is gradient ÷ 0.433. A single water depth uses the water density set in the Petrophysical calculator."],
           ["Buildup", "Horner for radial flow, spherical time for probes, with the logarithmic derivative."],
         ]} />
       </Section>
@@ -121,16 +131,16 @@ export function HelpPanel() {
           ["Core and pressure", "Load tables, or let sparse LAS curves such as COREPOR, COREPERM, CORESW and FPRESS become points when the file opens."],
           ["Tops and boundaries", "Tables with one zone or one depth on each line."],
           ["Saves", "LAS with results, CSV tables, plot images, and one project file with every well."],
-          ["Depth", "Feet inside the app. Files in metres or tenths of an inch are converted when opened, and files logged from the bottom up are turned around."],
+          ["Depth", "Depths typed in windows are feet. Units, Depth track in meters changes the depth track and the values at the cursor. Files in metres or tenths of an inch are converted when opened, and files logged from the bottom up are turned around."],
           ["Curve names", "Common names from wireline and drilling tools are recognized, with or without units. When you choose a curve yourself, its name is remembered in this browser."],
-          ["Tracks shown", "Auto shows the logs, the results or the model, whichever suits the step you are in. Choose a set in the bar at the top to keep it."],
-          ["Neutron", "Limestone units. Set the curve's own units under Interpret."],
-          ["Where data goes", "Nowhere. Everything runs in this browser. Copies of your last ten projects are kept in this browser, and listed under Data when you start a new one. Remove them there. They are not a backup: save a project file for anything that matters."],
+          ["Tracks shown", "Default shows the logs, the results or the model, whichever suits the window in front. Choose another under Template to keep it."],
+          ["Neutron", "Limestone units. Set the curve's own units in the Petrophysical calculator."],
+          ["Where data goes", "Nowhere. Everything runs in this browser. Copies of your last ten projects are kept in this browser, and listed on the start page, File, New project. Remove them there. They are not a backup: save a project file for anything that matters."],
           ["Formula functions", FUNCTION_NAMES.join(", ")],
         ]} />
       </Section>
       <Section title="Keys and mouse" open={false}>
-        <T rows={[["Drag", "Move along the well"], ["Strip on the left", "Whole log at a glance. Drag the frame to jump"], ["Wheel, Ctrl+wheel", "Scroll, zoom"], ["Drag a dashed line", "Move a bed boundary on the Model track"], ["Double-click the Model track", "Split a bed"], ["Delete", "Remove the selected bed"], ["Arrows, Page Up, Page Down", "Move along the well"], ["Home, End", "Top and bottom of the log"], ["+ and −", "Zoom"], ["Ctrl+Z, Ctrl+Y", "Undo, redo any change to your work"], ["Ctrl+O, Ctrl+S", "Open, save project. Ctrl+Shift+S saves under a new name"], ["Esc", "Clear selection"]]} />
+        <T rows={[["Drag", "Move along the well"], ["Red bar on the right", "The part of the log on screen. Drag it to move"], ["Wheel, Ctrl+wheel", "Scroll, zoom"], ["Drag a line on the Model track", "Move a layer boundary"], ["Double-click the Model track", "Split a layer"], ["Delete", "Remove the selected layer"], ["Arrows, Page Up, Page Down", "Move along the well"], ["Home, End", "Top and bottom of the log"], ["+ and −", "Zoom"], ["Ctrl+Z, Ctrl+Y", "Undo, redo any change to your work"], ["Ctrl+O, Ctrl+S", "Open, save project. Ctrl+Shift+S saves under a new name"], ["Esc", "Clear selection"]]} />
       </Section>
       <Section title="References" open={false}>
         <ul className="refs">

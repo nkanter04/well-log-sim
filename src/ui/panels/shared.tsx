@@ -5,7 +5,7 @@ import { PickField } from "../kit";
 
 export function IntervalField(p: { value: string; onChange: (v: string) => void; label?: string }) {
   const zones = useStore((s) => s.zones);
-  return <PickField label={p.label ?? "Interval"} value={p.value} empty="whole log" options={[{ id: "view", name: "Visible interval" }, ...zones]} onChange={p.onChange} />;
+  return <PickField label={p.label ?? "Interval"} value={p.value} empty="whole log" options={[{ id: "ioo", name: "Interval of operation" }, { id: "view", name: "Visible interval" }, ...zones]} onChange={p.onChange} />;
 }
 /** Asks for a click on the logs and hands back the depth. */
 export const askDepth = (label: string, done: (d: number) => void) => useStore.getState().patch({ pick: { label, done } });

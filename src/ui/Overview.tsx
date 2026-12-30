@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../model/store";
 import { robustRange } from "../las/catalog";
+import { depthTicks } from "./LogTrack";
+import { depthUnit, useUi } from "./ui";
 
-const W = 38;
-/** The whole logged interval at a glance: gamma ray, zones and the visible window, which can be dragged. */
-export function Overview() {
+const W = 58;
+/** The whole logged interval at a glance: one log, and a red bar for the visible part, which can be dragged. */
+export function Overview({ head }: { head: number }) {
+  const metric = useUi((u) => u.metric);
+  const ioo = useStore((s) => s.ioo);
   const field = useStore((s) => s.field);
   const gr = useStore((s) => s.interp.roles.gr ?? s.interp.roles.rt);
   const isLog = useStore((s) => !s.interp.roles.gr);
   const view = useStore((s) => s.view);
-  const zones = useStore((s) => s.zones);
   const brush = useStore((s) => s.brush);
   const cv = useRef<HTMLCanvasElement>(null);
   const [h, setH] = useState(0);
@@ -35,28 +38,40 @@ export function Overview() {
     const L = isLog ? Math.log10 : (v: number) => v;
     const r = f && robustRange(f.values);
     if (f && r) {
-      // One bar per pixel row, from the mean of the samples in it.
+      // One point per pixel row, from the mean of the samples in it.
       const sum = new Float64Array(h), n = new Float64Array(h);
       f.depths.forEach((d, i) => {
         const k = Math.floor(y(d));
         if (k >= 0 && k < h && Number.isFinite(f.values[i])) { sum[k] += f.values[i]; n[k]++; }
       });
-      g.fillStyle = css("--text-dim");
-      g.globalAlpha = 0.55;
-      let last = NaN;
+      g.strokeStyle = "#5fa52c";
+      g.beginPath();
       for (let k = 0; k < h; k++) {
-        const v = n[k] ? sum[k] / n[k] : last;
-        last = v;
-        const t = (L(v) - L(r[0])) / (L(r[1]) - L(r[0]) || 1);
-        if (Number.isFinite(t)) g.fillRect(4, k, Math.max(1, Math.min(1, Math.max(0, t)) * (W - 4)), 1);
+        const t = n[k] ? (L(sum[k] / n[k]) - L(r[0])) / (L(r[1]) - L(r[0]) || 1) : NaN;
+        if (Number.isFinite(t)) g.lineTo(3 + Math.min(1, Math.max(0, t)) * (W - 6), k + 0.5);
       }
-      g.globalAlpha = 1;
+      g.stroke();
     }
-    g.fillStyle = css("--zone");
-    for (const z of zones) g.fillRect(0, y(z.top), 3, Math.max(1, y(z.base) - y(z.top)));
+    g.fillStyle = "#111";
+    g.font = "11px Arial, Helvetica, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    const all = { top: field.top, bottom: field.bottom }, u = depthUnit(metric);
+    let last = -99;
+    for (const { d, major } of depthTicks(all, metric)) {
+      if (!major || y(d) - last < 22 || y(d) < 7 || y(d) > h - 7) continue;
+      last = y(d);
+      g.fillText((d * u.k).toFixed(0), W / 2, last);
+    }
     g.fillStyle = css("--s4");
     for (const [a, b] of brush) g.fillRect(W - 4, y(a), 4, Math.max(1, y(b) - y(a)));
-  }, [field, gr, isLog, h, zones, brush]);
+    if (ioo) {
+      g.strokeStyle = css("--ioo");
+      g.setLineDash([5, 3]);
+      g.lineWidth = 2;
+      for (const d of ioo) { g.beginPath(); g.moveTo(0, y(d)); g.lineTo(W, y(d)); g.stroke(); }
+    }
+  }, [field, gr, isLog, h, brush, ioo, metric]);
   if (!field) return null;
   const all = field.bottom - field.top || 1;
   const pc = (d: number) => ((d - field.top) / all) * 100;
@@ -70,16 +85,18 @@ export function Overview() {
     useStore.getState().setView({ top: mid - half, bottom: mid + half });
   };
   return (
-    <div className="overview" title={`${gr ?? "Whole log"}: click or drag to move the visible interval`} style={{ width: W }}
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        const d = at(e), mid = (view.top + view.bottom) / 2;
-        grab.current = d >= view.top && d <= view.bottom ? mid - d : 0;
-        go(d + grab.current);
-      }}
-      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && go(at(e) + grab.current)}>
-      <canvas ref={cv} style={{ width: W, height: h }} />
-      <i style={{ top: `${a}%`, height: `${Math.max(0.8, b - a)}%` }} />
+    <div className="overview" style={{ paddingTop: head }} title={`${gr ?? "Whole log"}: click or drag to move the visible interval`}>
+      <div className="over-in"
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const d = at(e), mid = (view.top + view.bottom) / 2;
+          grab.current = d >= view.top && d <= view.bottom ? mid - d : 0;
+          go(d + grab.current);
+        }}
+        onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && go(at(e) + grab.current)}>
+        <div className="over-bar"><i style={{ top: `${a}%`, height: `${Math.max(1, b - a)}%` }} /></div>
+        <div className="over-log" style={{ width: W }}><canvas ref={cv} style={{ width: W, height: h }} /></div>
+      </div>
     </div>
   );
 }

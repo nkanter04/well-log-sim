@@ -9,7 +9,7 @@ import { niceStep } from "../LogTrack";
 
 type Mode = "logs" | "map" | "3d";
 interface WS { mode: Mode; off: string[]; a: string; b: string; flat: string; tvd: boolean; top: number | null; span: number; set: (p: Partial<WS>) => void }
-const useWells = create<WS>((set) => ({ mode: "logs", off: [], a: "", b: "", flat: "", tvd: false, top: null, span: 300, set: (p) => set(p) }));
+export const useWells = create<WS>((set) => ({ mode: "logs", off: [], a: "", b: "", flat: "", tvd: false, top: null, span: 300, set: (p) => set(p) }));
 const loaded = (s: State) => s.allWells().filter((w) => w.data.field);
 const names = (w: Array<{ data: WellData }>) => [...new Set(w.flatMap((x) => x.data.field!.curves.map((c) => c.mnemonic)))].sort();
 
@@ -44,7 +44,7 @@ export function WellsPanel() {
         ))}
         <button className="full" onClick={() => s.newWell({ ...freshWell(), name: `Well ${s.allWells().length + 1}` })}>New empty well</button>
         <button className="full" onClick={example}>Load the six-well synthetic field</button>
-        <Hint>Opening another log file adds a well. Formation tops come from the zones set for each well under Data. Zones with the same name are joined across wells.</Hint>
+        <Hint>Opening another log file adds a well. Formation tops come from the zones set for each well under Logs, Formation zones. Zones with the same name are joined across wells.</Hint>
       </Section>
       {q.mode !== "logs" && <MapsPanel off={q.off} three={q.mode === "3d"} />}
       {q.mode === "logs" && <Section title="Display">

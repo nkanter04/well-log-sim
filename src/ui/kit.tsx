@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { readTables, TABLE_FILES, type Named } from "../model/files";
 import { useStore } from "../model/store";
@@ -71,6 +71,12 @@ export function Slider(p: { label: ReactNode; value: number; min: number; max: n
   );
 }
 const openState = new Map<string, boolean>();
+const useReveal = create<{ title: string; n: number }>(() => ({ title: "", n: 0 }));
+/** Unfolds a section and brings it into view, also in a window that is about to open. */
+export function reveal(title: string) {
+  openState.set(title, true);
+  useReveal.setState((s) => ({ title, n: s.n + 1 }));
+}
 /** Collapsible section; closed content is not mounted. Stays as the user left it when they come back. */
 export function Section(p: { title: ReactNode; note?: ReactNode; open?: boolean; children: ReactNode }) {
   const key = typeof p.title === "string" ? p.title : "";
@@ -78,8 +84,17 @@ export function Section(p: { title: ReactNode; note?: ReactNode; open?: boolean;
   // A step that becomes possible while on screen unfolds.
   const [was, setWas] = useState(p.open);
   if (p.open !== was) { setWas(p.open); if (p.open) setOpen(true); }
+  const box = useRef<HTMLDetailsElement>(null);
+  const call = useReveal((s) => (key && s.title === key ? s.n : 0));
+  useEffect(() => {
+    if (!call) return;
+    setOpen(true);
+    box.current?.scrollIntoView({ block: "start" });
+    // Answered: opening the window again later must not jump here.
+    useReveal.setState({ title: "" });
+  }, [call]);
   return (
-    <details className="sec" open={open} onToggle={(e) => {
+    <details className="sec" ref={box} open={open} onToggle={(e) => {
       const v = (e.currentTarget as HTMLDetailsElement).open;
       if (v !== open && key) openState.set(key, v);
       setOpen(v);

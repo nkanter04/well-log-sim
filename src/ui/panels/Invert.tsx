@@ -21,7 +21,7 @@ interface IS {
   layer: { r: LayerResult; first: number; well: string; tops: Array<[number, number]>; mode: LM } | null;
   sample: { depth: number; well: string; r: ReturnType<typeof samplePoint> } | null;
 }
-const useInv = create<IS & { set: (p: Partial<IS>) => void }>((set) => ({
+export const useInv = create<IS & { set: (p: Partial<IS>) => void }>((set) => ({
   tab: "joint", logs: ["rhob", "nphi", "rt"], sigma: {}, structure: "laminated", invaded: true, phiMax: 0.42, hold: false, mode: "composition", from: null, to: null, ri: false, noInv: false, mcmc: 0, curve: "", vres: 2, layer: null, sample: null, set,
 }));
 
@@ -72,11 +72,13 @@ function Joint() {
     const parts: Array<{ setup: JointSetup; from: number; to: number }> = [];
     let last: InterpretParams | null = null;
     j.depth.forEach((z, k) => {
+      if (s.ioo && (z < s.ioo[0] || z > s.ioo[1])) { last = null; return; }
       const own = paramsAt(s, zoneAt(s.zones, z));
       if (own !== last) parts.push({ setup: own === s.interp.base ? j.setup : setupJoint(own)!.setup, from: k, to: k + 1 });
       else parts[parts.length - 1].to = k + 1;
       last = own;
     });
+    if (!parts.length) return s.setStatus("No samples lie in the interval of operation.");
     const r = await tryJob("Joint inversion", "joint", { parts, data: j.data, n: j.depth.length, holdCsh: known && onGrid(known, j.depth) });
     if (!r) return;
     const st = useStore.getState();
@@ -116,7 +118,7 @@ function Joint() {
   return (
     <>
       <Section title="Joint inversion">
-        <Hint>Finds the shale volume, porosity and water saturation whose calculated logs match all chosen logs at once. It uses the parameters set under Interpret, including those of each zone.</Hint>
+        <Hint>Finds the shale volume, porosity and water saturation whose calculated logs match all chosen logs at once. It uses the parameters set in the Petrophysical calculator, including those of each zone.</Hint>
         <table className="tbl"><thead><tr><th /><th>Log</th><th>Noise</th><th>Unit</th></tr></thead><tbody>
           {JOINT_LOGS.map((l) => (
             <tr key={l.id} className={avail[l.id] ? "" : "off"}>
@@ -129,9 +131,9 @@ function Joint() {
           <PickField label="Shale is" value={q.structure} options={[{ id: "laminated", name: "Laminated" }, { id: "dispersed", name: "Dispersed" }]} onChange={(v) => q.set({ structure: v as "laminated" })} />
           <NumField label="Highest porosity" value={q.phiMax} min={0.1} max={0.48} onChange={(v) => q.set({ phiMax: v })} />
         </Grid>
-        <Check label="Density and neutron read the flushed zone" title="Uses the flushing exponent from Interpret" checked={q.invaded} onChange={(v) => q.set({ invaded: v })} />
-        <Check label="Hold shale volume from Interpret" title="Solves only for porosity and saturation" checked={q.hold} onChange={(v) => q.set({ hold: v })} />
-        <button className="primary full" onClick={run}>Run on the whole log</button>
+        <Check label="Density and neutron read the flushed zone" title="Uses the flushing exponent from the calculator" checked={q.invaded} onChange={(v) => q.set({ invaded: v })} />
+        <Check label="Hold the calculated shale volume" title="Solves only for porosity and saturation" checked={q.hold} onChange={(v) => q.set({ hold: v })} />
+        <button className="primary full" onClick={run}>{s.ioo ? "Run on the interval of operation" : "Run on the whole log"}</button>
         <Hint>Calibrated to your shale: {sig(p.rhobSh)} g/cc, neutron {sig(p.nphiSh)}, Rh {sig(p.sw.rsh)} Ω·m, porosity {sig(p.sw.phish)}. Hydrocarbon {sig(p.rhoh)} g/cc.</Hint>
       </Section>
       <Section title="Uncertainty at one depth"><button className="full" onClick={pickAt}>Pick a depth</button><Hint>Samples every combination the logs allow at that depth, so trade-offs between shale, porosity and saturation are visible.</Hint></Section>
@@ -143,7 +145,7 @@ const RES_FIELD: Array<[RegExp, string]> = [[/(AT|AHT|AF|AO|M2R)?10$|M2R1$/, "a1
 function Layers() {
   const s = useStore();
   const q = useInv();
-  const [from, to] = [q.from ?? +s.view.top.toFixed(1), q.to ?? +s.view.bottom.toFixed(1)];
+  const [from, to] = [q.from ?? +(s.ioo?.[0] ?? s.view.top).toFixed(1), q.to ?? +(s.ioo?.[1] ?? s.view.bottom).toFixed(1)];
   const first = bedIndexAt(s.model.boundaries, from), last = bedIndexAt(s.model.boundaries, to);
   const composed = s.model.beds.slice(first, last + 1).every((b) => b.comp);
   const n = last - first + 1;
@@ -187,7 +189,7 @@ function Layers() {
       <Hint>Changes bed properties until the simulated logs match the measured ones, which removes shoulder-bed and invasion effects. Bed boundaries stay where the Model has them.</Hint>
       <PickField label="Solve for" value={q.mode} options={[{ id: "composition", name: "Shale, porosity and saturation" }, { id: "resistivity", name: "Rt, Rxo and invasion" }, { id: "property", name: "True bed values of one curve" }]} onChange={(v) => q.set({ mode: v as LM })} />
       <Grid><NumField label="From" unit="ft" digits={7} value={from} onChange={(v) => q.set({ from: v })} /><NumField label="To" unit="ft" digits={7} value={to} onChange={(v) => q.set({ to: v })} /></Grid>
-      <button className="link" onClick={() => q.set({ from: null, to: null })}>Follow visible interval</button>
+      <button className="link" onClick={() => q.set({ from: null, to: null })}>{s.ioo ? "Follow interval of operation" : "Follow visible interval"}</button>
       {q.mode === "resistivity" && <><Check label="No invasion (Rxo = Rt)" checked={q.noInv} onChange={(v) => q.set({ noInv: v })} />{!q.noInv && <Check label="Also solve for the invasion radius" checked={q.ri} onChange={(v) => q.set({ ri: v })} />}</>}
       {q.mode === "property" ? <Grid><PickField label="Curve" value={q.curve} options={s.field!.curves.map((c) => c.mnemonic)} onChange={(v) => q.set({ curve: v })} /><NumField label="Tool resolution" unit="ft" value={q.vres} min={0.2} onChange={(v) => q.set({ vres: v })} /></Grid>
         : <PickField label="Uncertainty" value={String(q.mcmc)} options={[{ id: "0", name: "Quick estimate" }, { id: "400", name: "Sampling, 400 steps" }, { id: "1500", name: "Sampling, 1500 steps (slow)" }]} onChange={(v) => q.set({ mcmc: +v })} />}
@@ -233,8 +235,8 @@ export function InvertPlot() {
             {["Clean-rock porosity", "Shale volume", "Water saturation"].map((n, i) => <tr key={n}><td>{n}</td><td>{f(sm.r.fit.x[i], 3)}</td><td>{f(sm.r.chain.low[i], 3)}</td><td>{f(sm.r.chain.mid[i], 3)}</td><td>{f(sm.r.chain.high[i], 3)}</td></tr>)}
           </tbody></table><Hint>Low and High hold 80 % of the samples. Misfit {f(sm.r.fit.misfit)} noise units.</Hint></div>
       )}
-      {b && a && g ? <Plot select height={340} name="Saturation comparison" x={{ label: "Sw from Interpret (v/v)", min: 0, max: 1 }} y={{ label: "Sw from joint inversion (v/v)", min: 0, max: 1 }} points={[{ x: onGrid(a, g).map((x, i) => x * (pore?.[i] ?? 1)), y: onGrid(b, g), depth: g }]} note="Porosity above 3 % only" lines={[{ x: [0, 1], y: [0, 1], dash: [4, 3], tag: "equal" }]} /> : null}
-      {pb && pa && g ? <Plot select height={340} name="Porosity comparison" x={{ label: "Porosity from Interpret (v/v)", min: 0, max: 0.4 }} y={{ label: "Porosity from joint inversion (v/v)", min: 0, max: 0.4 }} points={[{ x: onGrid(pa, g), y: onGrid(pb, g), depth: g }]} lines={[{ x: [0, 0.4], y: [0, 0.4], dash: [4, 3], tag: "equal" }]} /> : null}
+      {b && a && g ? <Plot select height={340} name="Saturation comparison" x={{ label: "Sw from the calculator (v/v)", min: 0, max: 1 }} y={{ label: "Sw from joint inversion (v/v)", min: 0, max: 1 }} points={[{ x: onGrid(a, g).map((x, i) => x * (pore?.[i] ?? 1)), y: onGrid(b, g), depth: g }]} note="Porosity above 3 % only" lines={[{ x: [0, 1], y: [0, 1], dash: [4, 3], tag: "equal" }]} /> : null}
+      {pb && pa && g ? <Plot select height={340} name="Porosity comparison" x={{ label: "Porosity from the calculator (v/v)", min: 0, max: 0.4 }} y={{ label: "Porosity from joint inversion (v/v)", min: 0, max: 0.4 }} points={[{ x: onGrid(pa, g), y: onGrid(pb, g), depth: g }]} lines={[{ x: [0, 0.4], y: [0, 0.4], dash: [4, 3], tag: "equal" }]} /> : null}
       {!b && !sm && <div className="empty">Run the joint inversion. Results go on the tracks, and this space compares them with the step-by-step interpretation.</div>}
     </div>
   );

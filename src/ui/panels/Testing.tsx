@@ -8,7 +8,7 @@ import { download, f, Grid, Hint, Num, NumField, loadTable, Pick, PickField, Sec
 import { Plot, span } from "../Plot";
 
 interface TS { tab: "grad" | "trans"; mode: "radial" | "spherical"; rock: TestRock; rp: number; q: number; tp: number; tb: number; from: number; to: number; set: (p: Partial<TS>) => void }
-const useTest = create<TS>((set) => ({ tab: "grad", mode: "radial", rock: { k: 50, kv: 10, phi: 0.2, mu: 1, ct: 1.2e-5, h: 30, rw: 0.354, skin: 2, pi: 4500 }, rp: 0.03, q: 200, tp: 12, tb: 24, from: 1, to: 24, set: (p) => set(p) }));
+export const useTest = create<TS>((set) => ({ tab: "grad", mode: "radial", rock: { k: 50, kv: 10, phi: 0.2, mu: 1, ct: 1.2e-5, h: 30, rw: 0.354, skin: 2, pi: 4500 }, rp: 0.03, q: 200, tp: 12, tb: 24, from: 1, to: 24, set: (p) => set(p) }));
 
 function fits(s: State) {
   const pts = (k: PressurePoint["fluid"]) => s.pressures.filter((p) => p.fluid === k && Number.isFinite(p.p)).map((p) => ({ z: tvdOf(s.survey, p.depth), p: p.p }));
@@ -58,7 +58,7 @@ function Gradients({ s }: { s: State }) {
         <Section title="Results">
           <table className="tbl"><thead><tr><th>Line</th><th>psi/ft</th><th>g/cc</th><th>R²</th><th>Points</th></tr></thead><tbody>{row("Gas cap", gas)}{row("Hydrocarbon", hc)}{row(assumed ? "Water (assumed density)" : "Water", water)}</tbody></table>
           {goc && <p>Gas-oil contact at <b>{f(goc.depth, 1)} ft {s.survey ? "TVD" : ""}</b>, {f(goc.pressure, 1)} psi.</p>}
-          {assumed && <Hint>Water was measured at one depth only, so its line uses the water density from Interpret, {f(s.interp.base.rhow, 3)} g/cc. Set that density first: the contact depends on it.</Hint>}
+          {assumed && <Hint>Water was measured at one depth only, so its line uses the water density in the Petrophysical calculator, {f(s.interp.base.rhow, 3)} g/cc. Set that density first: the contact depends on it.</Hint>}
           {c && <p>Free-water level at <b>{f(c.depth, 1)} ft {s.survey ? "TVD" : ""}</b>, {f(c.pressure, 1)} psi.</p>}
           {hc && hc.slope > 0 && <button className="full" onClick={() => { const r = +gradientDensity(hc.slope).toFixed(3); s.setParams(null, { rhoh: r }); s.setStatus(`Hydrocarbon density ${r} g/cc is now used in the interpretation`); }}>Use hydrocarbon density in the interpretation</button>}
           <Hint>{s.survey ? "Gradients use true vertical depth from the survey." : "With no survey, the well is taken as vertical. In a deviated well that makes every density too low."} The free-water level is where the lines meet, which can be below the lowest hydrocarbon seen on logs.</Hint>

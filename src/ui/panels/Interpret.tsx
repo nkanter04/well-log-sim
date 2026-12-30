@@ -6,7 +6,7 @@ import { arps, formationTemp, rwFromSalinity, salinityFromRw } from "../../petro
 import { VSH_METHODS, type InterpretParams, type monteCarlo } from "../../petro/logcalc";
 import { SW_MODELS, type SwParams } from "../../petro/saturation";
 import { tryJob } from "../../jobs/client";
-import { pickFiles } from "../App";
+import { pickFiles } from "../files";
 import { Check, download, f, Field, Grid, Hint, Num, NumField, PickField, Section, sig, toCsv } from "../kit";
 import { Plot, span } from "../Plot";
 

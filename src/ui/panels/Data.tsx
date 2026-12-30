@@ -11,12 +11,11 @@ import { ROLE_FAMILY } from "../../las/alias";
 import { forgetSaved, openSaved, useSaved, when } from "../../model/project";
 import { curveLookup, gridOf, interpretNow, onGrid, openExample } from "../../model/interp";
 import { deviationCurves, surveyFromCurves } from "../../model/attach";
-import { pickFiles, openAny } from "../App";
+import { pickFiles } from "../files";
 import { Check, choose, download, f, Field, Grid, Hint, loadTable, Num, NumField, openFile, Pick, PickField, Section, sig, Tabs } from "../kit";
 import { Plot, span, type Line } from "../Plot";
-void openAny;
 
-const useData = create<{ sel: string[]; ref: string; ties: Tie[]; set: (p: Partial<{ sel: string[]; ref: string; ties: Tie[] }>) => void }>((set) => ({ sel: [], ref: "", ties: [], set }));
+export const useData = create<{ sel: string[]; ref: string; ties: Tie[]; set: (p: Partial<{ sel: string[]; ref: string; ties: Tie[] }>) => void }>((set) => ({ sel: [], ref: "", ties: [], set }));
 
 export function DataPanel() {
   const s = useWork();

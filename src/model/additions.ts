@@ -22,9 +22,15 @@ export function workspace(s: State) {
   const look = curveLookup(s, g);
   return { g, inp, cur: (m: string) => (s.field!.curves.some((c) => c.mnemonic === m) ? look(m) : undefined) };
 }
+/** Limits of a chosen interval: "" is the whole log, "view" the visible part, "ioo" the interval of operation, otherwise a zone id. */
+export function limitsOf(s: Pick<State, "view" | "ioo" | "zones">, id: string): { top: number; base: number } | undefined {
+  if (id === "view") return { top: s.view.top, base: s.view.bottom };
+  if (id === "ioo") return s.ioo ? { top: s.ioo[0], base: s.ioo[1] } : undefined;
+  return s.zones.find((x) => x.id === id);
+}
 /** Whether a depth lies in the chosen interval: "" is the whole log, "view" the visible part, otherwise a zone id. */
 export function inInterval(s: State, id: string): (d: number) => boolean {
-  const z = id === "view" ? { top: s.view.top, base: s.view.bottom } : s.zones.find((x) => x.id === id);
+  const z = limitsOf(s, id);
   return (d) => !z || (d >= z.top && d < z.base);
 }
 /** Middle value of a log within half a window of a depth. */
@@ -43,7 +49,7 @@ export function filtrate(s: State, tF: number): { rmf: number; from: string } {
   const r = num(/^RMF$/i), t = num(/^(MFST|RMFT|TMF|MFT)$/i);
   // A resistivity without its temperature cannot be corrected.
   if (r && t) return { rmf: arps(r.v, /C/.test(t.u) ? t.v * 1.8 + 32 : t.v, tF), from: "the log header" };
-  return { rmf: rwFromSalinity((s.model.env ?? DEFAULT_ENV).mfSalinity, tF), from: "the filtrate salinity under Model" };
+  return { rmf: rwFromSalinity((s.model.env ?? DEFAULT_ENV).mfSalinity, tF), from: "the filtrate salinity under Earth Model, Fluids and mud" };
 }
 
 export type FlushedRun = FlushedOutput & { rhoh: A };

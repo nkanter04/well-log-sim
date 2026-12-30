@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { useStore, useWork, type State } from "../../model/store";
 import { curveLookup, gridOf, inputs, onGrid, paramsAt, zoneAt } from "../../model/interp";
+import { limitsOf } from "../../model/additions";
 import { robustRange } from "../../las/catalog";
 import { neutronFromPhi, type Matrix } from "../../petro/materials";
 import { thomasStieber } from "../../petro/compose";
@@ -31,7 +32,7 @@ export function PlotsPanel() {
       <Section title="Plot">
         <PickField label="Type" value={p.kind} options={KINDS} onChange={(v) => p.set({ kind: v as Kind })} />
         <Grid>
-          <PickField label="Samples from" value={p.zone} empty="whole log" options={[{ id: "view", name: "Visible interval" }, ...s.zones]} onChange={(v) => p.set({ zone: v })} />
+          <PickField label="Samples from" value={p.zone} empty="whole log" options={[{ id: "ioo", name: "Interval of operation" }, { id: "view", name: "Visible interval" }, ...s.zones]} onChange={(v) => p.set({ zone: v })} />
           {p.kind !== "hist" && <PickField label="Color by" value={color} empty="nothing" options={[{ id: "#depth", name: "Depth" }, ...names]} onChange={(v) => p.set({ color: v || "#none" })} />}
         </Grid>
         {p.kind === "hist" && <PickField label="Curve" value={p.hist} options={names} onChange={(v) => p.set({ hist: v })} />}
@@ -57,7 +58,7 @@ export function PlotsPanel() {
 }
 const HELP: Record<Kind, string> = {
   nd: "Clean water-filled rock falls on its lithology line, with porosity marked. Shale pulls points down and right, light hydrocarbon pulls them up and left.",
-  pickett: "Water zones line up along the Sw = 1 line, with slope -m. Drag the two handles onto your water points. Rw and m in Interpret follow the handles, and results recalculate.",
+  pickett: "Water zones line up along the Sw = 1 line, with slope -m. Drag the two handles onto your water points. Rw and m in the Petrophysical calculator follow the handles, and results recalculate.",
   ts: "Points between clean rock and shale along the straight line are laminated. Points below it hold dispersed shale. Drag the end points or type them.",
   buckles: "Points that follow one curve of constant bulk water volume are at irreducible water saturation and should produce without water.",
   hist: "Distribution of one curve in the chosen samples, with percentiles.",
@@ -71,7 +72,7 @@ export function samplesOf(s: State, zone: string, filter = "") {
   const g = gridOf(s)!;
   let ok: ArrayLike<number> | null = null, error = "";
   if (filter.trim()) try { ok = evaluate(filter, g.length, curveLookup(s, g)); } catch (e) { error = e instanceof Error ? e.message : String(e); }
-  const z = zone === "view" ? { top: s.view.top, base: s.view.bottom } : s.zones.find((x) => x.id === zone);
+  const z = limitsOf(s, zone);
   const keep: number[] = [];
   g.forEach((d, i) => (!z || (d >= z.top && d < z.base)) && (!ok || ok[i] > 0) && keep.push(i));
   return { g, error, take: (a: ArrayLike<number>) => keep.map((i) => a[i]), depth: keep.map((i) => g[i]) };
@@ -98,7 +99,7 @@ export function PlotsPlot() {
   if (p.kind === "hist") {
     const c = s.field.curves.find((x) => x.mnemonic === p.hist);
     if (!c) return need("Choose a curve.");
-    const z = p.zone === "view" ? { top: s.view.top, base: s.view.bottom } : s.zones.find((q) => q.id === p.zone);
+    const z = limitsOf(s, p.zone);
     return <Histogram curves={[z ? { ...c, values: c.values.map((q, i) => (c.depths[i] >= z.top && c.depths[i] < z.base ? q : NaN)) } : c]} />;
   }
   if (p.kind === "nd") {

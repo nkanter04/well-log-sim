@@ -102,8 +102,10 @@ export interface WellData {
   t2: T2Data | null;
   classNames: Array<{ name: string; color: string }>;
   head: WellHead | null;
+  /** Interval of operation: the depths that calculations, plots and statistics are limited to. Null is the whole log. */
+  ioo: [number, number] | null;
 }
-export const WELL_KEYS = ["name", "model", "field", "header", "display", "tracks", "auto", "view", "zones", "interp", "core", "pressures", "survey", "t2", "classNames", "head"] as const;
+export const WELL_KEYS = ["ioo", "name", "model", "field", "header", "display", "tracks", "auto", "view", "zones", "interp", "core", "pressures", "survey", "t2", "classNames", "head"] as const;
 
 /** Which tracks are on screen. "auto" follows the open module. */
 export type TrackView = "auto" | "logs" | "results" | "model" | "all";
@@ -127,7 +129,11 @@ export interface State {
   t2: T2Data | null;
   classNames: Array<{ name: string; color: string }>;
   head: WellHead | null;
+  ioo: [number, number] | null;
+  /** The task window in front. */
   module: ModuleId;
+  /** Open task windows, back to front. */
+  windows: ModuleId[];
   nuc: NucCurve[];
   /** Depth intervals chosen on a crossplot or in a table, shaded on every track. */
   brush: Array<[number, number]>;
@@ -146,7 +152,6 @@ export interface State {
   /** A message the user should not miss, shown until dismissed or until something succeeds. */
   problem: string | null;
   selectedBed: number | null;
-  sidebarOpen: boolean;
   past: Step[];
   future: Step[];
   trackView: TrackView;
@@ -172,7 +177,7 @@ export interface State {
   renameTrack: (id: string, title: string) => void;
   setAuto: (patch: Partial<AutoSettings>) => void;
   buildModelFromField: () => void;
-  toggleSidebar: () => void;
+  closeWindow: (m: ModuleId) => void;
 
   setModule: (m: ModuleId) => void;
   patch: (p: Partial<State>) => void;
@@ -254,7 +259,7 @@ export const freshInterp = (): InterpState => ({
 const noAuto = (): AutoSettings => ({ edgeCurve: null, rtCurve: null, rxoCurve: null, minThickness: DEFAULT_AUTO.minThickness, minContrast: DEFAULT_AUTO.minContrast });
 export const freshWell = (): WellData => ({
   name: "Model", model: exampleModel(), field: null, header: [], display: baseDisplay(DEFAULT_TOOLS), tracks: BASE_TRACKS, auto: noAuto(),
-  view: { top: 1000, bottom: 1115 }, zones: [], interp: freshInterp(), core: [], pressures: [], survey: null, t2: null, classNames: [], head: null,
+  view: { top: 1000, bottom: 1115 }, zones: [], interp: freshInterp(), core: [], pressures: [], survey: null, t2: null, classNames: [], head: null, ioo: null,
 });
 
 /** Standard input curve for each interpretation role, from curve families. */
@@ -354,6 +359,7 @@ export const useStore = create<State>((set, get) => ({
   activeWell: "w0",
   ...freshWell(),
   module: "data",
+  windows: [],
   trackView: "auto",
   nuc: ["gr", "rhob", "nphi", "dtc"],
   brush: [],
@@ -365,7 +371,6 @@ export const useStore = create<State>((set, get) => ({
   status: "Starting…",
   problem: null,
   selectedBed: null,
-  sidebarOpen: true,
   past: [],
   future: [],
 
@@ -473,9 +478,12 @@ export const useStore = create<State>((set, get) => ({
       get().setStatus(`Could not build a model: ${e instanceof Error ? e.message : e}`);
     }
   },
-  toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
 
-  setModule: (module) => set((s) => ({ module, sidebarOpen: true, pick: null, brush: s.brush })),
+  setModule: (module) => set((s) => ({ module, windows: s.windows[s.windows.length - 1] === module ? s.windows : [...s.windows.filter((w) => w !== module), module], pick: null })),
+  closeWindow: (m) => set((s) => {
+    const windows = s.windows.filter((w) => w !== m);
+    return { windows, module: windows[windows.length - 1] ?? s.module, pick: null };
+  }),
   patch: (p) => set(p),
   setModel: (m, record = true) => {
     if (record) get().checkpoint();
@@ -741,7 +749,7 @@ const WORK_KEYS = [...WELL_KEYS, "wells", "activeWell"] as const;
 type Work = { [K in (typeof WORK_KEYS)[number]]: State[K] };
 const work = (s: State): Work => Object.fromEntries(WORK_KEYS.map((k) => [k, s[k]])) as unknown as Work;
 const LABELS: Array<[keyof Work, string]> = [
-  ["activeWell", "opening or closing a well"], ["zones", "zones"], ["interp", "interpretation settings"], ["core", "core data"], ["pressures", "pressures"], ["survey", "well survey"],
+  ["activeWell", "opening or closing a well"], ["zones", "zones"], ["ioo", "interval of operation"], ["interp", "interpretation settings"], ["core", "core data"], ["pressures", "pressures"], ["survey", "well survey"],
   ["model", "model"], ["field", "curves"], ["tracks", "track layout"], ["display", "curve display"], ["name", "well name"],
 ];
 const MAX_STEPS = 200, MAX_BYTES = 200e6, PAUSE_MS = 1000;

@@ -15,7 +15,7 @@ interface FS {
   dens: { well: string; low: number; mid: number; high: number; n: number } | null; pay: boolean; perm: string; sums: { well: string; hc: number; phih: number; kh: number } | null;
   set: (p: Partial<FS>) => void;
 }
-const useFluid = create<FS>((set) => ({ tab: "rw", rmf: {}, shale: {}, sand: {}, activity: true, zone: "", dens: null, pay: true, perm: "", sums: null, set: (p) => set(p) }));
+export const useFluid = create<FS>((set) => ({ tab: "rw", rmf: {}, shale: {}, sand: {}, activity: true, zone: "", dens: null, pay: true, perm: "", sums: null, set: (p) => set(p) }));
 
 export function FlushedPanel() {
   const s = useWork();
@@ -69,7 +69,7 @@ function WaterSp() {
       <Check label="Correct for ion activity (sodium chloride water)" checked={q.activity} onChange={(v) => q.set({ activity: v })} />
       {Number.isFinite(rw) && rw > 0 ? (
         <>
-          <p>Deflection {f(ssp, 1)} mV at {f(spK(T), 0)} mV per decade gives <b>Rw {sig(rw)} Ω·m</b> at {f(T, 0)} °F, about {sig(salinityFromRw(rw, T) / 1000)} thousand ppm. Interpret now uses {sig(s.interp.base.sw.rw)} Ω·m.</p>
+          <p>Deflection {f(ssp, 1)} mV at {f(spK(T), 0)} mV per decade gives <b>Rw {sig(rw)} Ω·m</b> at {f(T, 0)} °F, about {sig(salinityFromRw(rw, T) / 1000)} thousand ppm. The calculator now uses {sig(s.interp.base.sw.rw)} Ω·m.</p>
           <button className="full" onClick={() => { s.setParams(null, { sw: { ...useStore.getState().interp.base.sw, rw: +rw.toPrecision(3) } }); s.setStatus(`Rw ${sig(rw)} Ω·m is now used in the interpretation`); }}>Use this Rw in the interpretation</button>
         </>
       ) : <Hint>Read or type both SP values.</Hint>}
@@ -158,7 +158,7 @@ function Totals() {
   return (
     <Section title="Running totals" note={s.survey ? "true vertical feet" : "measured feet"}>
       <Grid><IntervalField value={q.zone} onChange={(z) => q.set({ zone: z })} /><PickField label="Permeability" value={perm} options={perms} onChange={(x) => q.set({ perm: x })} /></Grid>
-      <Check label="Use the net pay cutoffs from Interpret" checked={q.pay} onChange={(x) => q.set({ pay: x })} />
+      <Check label="Use the net pay cutoffs from the calculator" checked={q.pay} onChange={(x) => q.set({ pay: x })} />
       <button className="primary full" disabled={!ph || !sw || !v} onClick={run}>Calculate</button>
       {(!ph || !sw) && <Hint>Run the interpretation first.</Hint>}
       {t && <table className="tbl kv"><tbody><tr><td>Hydrocarbon thickness</td><td>{f(t.hc)} ft</td></tr><tr><td>Storage capacity, φh</td><td>{f(t.phih)} ft</td></tr>{Number.isFinite(t.kh) && <tr><td>Flow capacity, kh</td><td>{sig(t.kh)} mD·ft</td></tr>}</tbody></table>}

@@ -181,7 +181,7 @@ const halo = (g: CanvasRenderingContext2D, t: string, x: number, y: number) => {
   g.lineWidth = 3; g.lineJoin = "round"; g.strokeStyle = css("--panel"); g.strokeText(t, x, y); g.fillStyle = css("--text"); g.fillText(t, x, y);
 };
 const short = (n: string) => n.replace(/\s*\(synthetic\)/i, "");
-const Nothing = ({ n }: { n: number }) => <div className="empty">{n ? "Set zones with the same names in these wells under Data to map them." : "Give at least one well a position in the panel to draw a map. Three or more make it useful."}</div>;
+const Nothing = ({ n }: { n: number }) => <div className="empty">{n ? "Set zones with the same names in these wells (Logs, Formation zones) to map them." : "Give at least one well a position in the panel to draw a map. Three or more make it useful."}</div>;
 
 export function MapView({ off }: { off: string[] }) {
   const { q, layer, sites } = useField(off);

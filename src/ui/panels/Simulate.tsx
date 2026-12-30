@@ -8,8 +8,8 @@ import { resample } from "../../petro/curveops";
 const SPAN_LIMIT = 4000;
 export function SimulatePanel() {
   const s = useStore();
-  const [from, setFrom] = useState(+s.view.top.toFixed(1));
-  const [to, setTo] = useState(+s.view.bottom.toFixed(1));
+  const [from, setFrom] = useState(+(s.ioo?.[0] ?? s.view.top).toFixed(1));
+  const [to, setTo] = useState(+(s.ioo?.[1] ?? s.view.bottom).toFixed(1));
   const [step, setStep] = useState(0.5);
   const [freq, setFreq] = useState("2000000");
   const composed = s.model.beds.some((b) => b.comp);
@@ -44,7 +44,7 @@ export function SimulatePanel() {
             }
           }} label={<><i className="swatch" style={{ background: s.display[`n:${c.id}`]?.color }} />{c.name}</>} />)}
         </div>
-        {!composed && <Hint>Density, neutron, gamma ray and sonic need beds with a rock makeup. Use Fill beds from interpretation in Model.</Hint>}
+        {!composed && <Hint>Density, neutron, gamma ray and sonic need beds with a rock makeup. Use Fill layers from the interpretation in the Earth Model menu.</Hint>}
         {s.field && composed && <button className="full" onClick={() => {
           const HOME: Record<string, string> = { gr: "corr", sp: "corr", rhob: "por", nphi: "por", pef: "por", dtc: "sonic", dts: "sonic" };
           for (const c of s.nuc) { s.ensureTrack({ id: HOME[c], title: c }); s.setDisplay(`n:${c}`, { track: HOME[c] }); }
@@ -66,6 +66,7 @@ export function SimulatePanel() {
           <NumField label="Step" unit="ft" value={step} min={0.05} onChange={setStep} />
         </Grid>
         <button className="link" onClick={() => { setFrom(+s.view.top.toFixed(1)); setTo(+s.view.bottom.toFixed(1)); }}>Use visible interval</button>
+        {s.ioo && <button className="link" onClick={() => { setFrom(s.ioo![0]); setTo(s.ioo![1]); }}>Use interval of operation</button>}
         <h4>Wireline induction, 20 kHz</h4>
         <Hint>Full skin effect, shoulder beds, anisotropy and a {s.model.dip ?? 0}° well-to-bedding angle. No borehole or invasion.</Hint>
         <div className="row">

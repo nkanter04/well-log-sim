@@ -10,7 +10,7 @@ import { NeedLogs } from "./Interpret";
 import { attempt, IntervalField, style } from "./shared";
 
 interface GS { tab: "elastic" | "stress"; color: "SW" | "CSH" | "PHIE"; axes: "ai" | "lm"; zone: string; q: StressSetup; trendZone: string; trendNote: string; ppg: boolean; shear: { well: string; text: string } | null; set: (p: Partial<GS>) => void }
-const useMech = create<GS>((set) => ({ tab: "elastic", color: "SW", axes: "ai", zone: "", q: DEFAULT_STRESS, trendZone: "", trendNote: "", ppg: true, shear: null, set: (p) => set(p) }));
+export const useMech = create<GS>((set) => ({ tab: "elastic", color: "SW", axes: "ai", zone: "", q: DEFAULT_STRESS, trendZone: "", trendNote: "", ppg: true, shear: null, set: (p) => set(p) }));
 
 export function MechanicsPanel() {
   const s = useWork();

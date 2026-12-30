@@ -13,7 +13,7 @@ add("GOOD", map(i => csh[i] < 0.3 && phi[i] > 0.15 ? 1 : 0), "", "Good rock flag
 print("Median porosity", percentile(phi, 50));` },
   { name: "Statistics by zone", code: `// Mean gamma ray in every zone
 const gr = curve("GR");
-if (!zones.length) print("Add zones under Data first");
+if (!zones.length) print("Add formation zones first");
 for (const z of zones) {
   const v = gr.filter((_, i) => depth[i] >= z.top && depth[i] < z.base);
   print(z.name, "mean GR", mean(v));
